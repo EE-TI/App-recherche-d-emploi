@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Recherche d'emploi</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <main>
+    <h1>Recherche d'emploi</h1>
+    <p id="config-warning" class="warning" hidden></p>
+
+    <section>
+      <h2>1. Déposez votre CV</h2>
+      <p class="hint">PDF, Word (.docx), texte ou photo. Le fichier n'est pas conservé.</p>
+      <form id="cv-form">
+        <input type="file" name="file" accept=".pdf,.docx,.txt,.md,.png,.jpg,.jpeg,.webp" required>
+        <button type="submit">Analyser le CV</button>
+      </form>
+      <p id="cv-status" class="status"></p>
+    </section>
+
+    <section id="criteria-section" hidden>
+      <h2>2. Vérifiez vos critères</h2>
+      <form id="criteria-form">
+        <label>Titres visés (un par ligne)<textarea name="titles" rows="3"></textarea></label>
+        <label>Région<input name="region"></label>
+        <label>Rayon (km)<input name="radius_km" type="number" min="0" value="50"></label>
+        <label>Compétences (une par ligne)<textarea name="skills" rows="5"></textarea></label>
+        <label>Années d'expérience<input name="min_years_experience" type="number" step="0.5" min="0"></label>
+        <label>Salaire annuel minimum ($)<input name="min_salary" type="number" step="1000" min="0"></label>
+        <fieldset>
+          <legend>Horaire</legend>
+          <label><input type="checkbox" name="schedules" value="temps_plein"> Temps plein</label>
+          <label><input type="checkbox" name="schedules" value="temps_partiel"> Temps partiel</label>
+          <label><input type="checkbox" name="schedules" value="contractuel"> Contractuel</label>
+        </fieldset>
+        <fieldset>
+          <legend>Mode de travail</legend>
+          <label><input type="checkbox" name="work_modes" value="presentiel"> Présentiel</label>
+          <label><input type="checkbox" name="work_modes" value="hybride"> Hybride</label>
+          <label><input type="checkbox" name="work_modes" value="teletravail"> Télétravail</label>
+        </fieldset>
+        <button type="submit">Chercher des offres</button>
+      </form>
+      <p id="search-status" class="status"></p>
+    </section>
+
+    <section id="results-section" hidden>
+      <h2>3. Offres correspondantes</h2>
+      <ol id="results"></ol>
+    </section>
+  </main>
+  <script src="/static/app.js"></script>
+</body>
+</html>
