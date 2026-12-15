@@ -1,0 +1,27 @@
+name: Déployer sur Azure
+
+# Lancement manuel : onglet Actions > Déployer sur Azure > Run workflow.
+# Préalables (voir docs/mise-en-ligne-azure.md) : variable de dépôt AZURE_WEBAPP_NAME
+# et secret AZURE_WEBAPP_PUBLISH_PROFILE.
+on:
+  workflow_dispatch:
+
+jobs:
+  deployer:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Vérifier la configuration
+        run: |
+          test -n "${{ vars.AZURE_WEBAPP_NAME }}" || { echo "Variable AZURE_WEBAPP_NAME manquante"; exit 1; }
+
+      - name: Préparer le paquet
+        run: zip -r paquet.zip app requirements.txt -x '*__pycache__*'
+
+      - name: Déployer
+        uses: azure/webapps-deploy@v3
+        with:
+          app-name: ${{ vars.AZURE_WEBAPP_NAME }}
+          publish-profile: ${{ secrets.AZURE_WEBAPP_PUBLISH_PROFILE }}
+          package: paquet.zip

@@ -32,22 +32,10 @@ Indeed, LinkedIn et Glassdoor interdisent la collecte automatisée : ils ne sont
 
 Chacun ouvre l'application dans son navigateur à partir d'un lien, crée son compte et retrouve
 ses données. Les clés Claude et Adzuna sont celles du service : les personnes n'en ont pas besoin.
-Les données sont hébergées à Toronto (Fly.io, région `yyz`).
 
-Mise en ligne, une seule fois :
-1. Créez un compte sur https://fly.io (carte de crédit demandée ; quelques dollars par mois).
-2. Installez `flyctl`, puis dans le dossier du dépôt :
-   ```
-   fly launch --no-deploy --copy-config --name <nom-choisi> --region yyz
-   fly volumes create donnees --region yyz --size 1
-   fly secrets set ANTHROPIC_API_KEY=... ADZUNA_APP_ID=... ADZUNA_APP_KEY=...
-   fly secrets set RECHERCHE_EMPLOI_CODE_INVITATION=<code à remettre aux membres>
-   fly deploy
-   ```
-3. Le service est alors sur `https://<nom-choisi>.fly.dev`.
-
-Pour les mises à jour depuis GitHub : ajoutez la variable de dépôt `FLY_APP` (le nom choisi) et le
-secret `FLY_API_TOKEN` (`fly tokens create deploy`), puis lancez l'action **Déployer la version en ligne**.
+Hébergement prévu : Azure App Service, plan gratuit F1, région Canada Central (Toronto).
+Le guide pas à pas est dans [docs/mise-en-ligne-azure.md](docs/mise-en-ligne-azure.md).
+Le `Dockerfile` permet aussi d'héberger l'application ailleurs.
 
 Réglages (variables d'environnement) :
 
@@ -114,8 +102,9 @@ app/
 tests/
 recherche_emploi.py   lanceur de bureau (fenêtre de l'application)
 packaging/            construction PyInstaller et installateur Inno Setup
-.github/workflows/    installateur Windows, image et déploiement en ligne
-Dockerfile, fly.toml  version en ligne
+.github/workflows/    installateur Windows, image et déploiement sur Azure
+Dockerfile            image de la version en ligne
+docs/                 guide de mise en ligne sur Azure
 ```
 
 ## Vie privée (Loi 25)
