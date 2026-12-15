@@ -3,9 +3,9 @@
 Documentation : https://developer.adzuna.com/
 """
 
-import os
-
 import httpx
+
+from .. import settings
 
 from ..models import Criteria, JobOffer, Schedule
 
@@ -15,13 +15,13 @@ _SCHEDULES = {"full_time": Schedule.FULL_TIME, "part_time": Schedule.PART_TIME}
 
 
 def is_configured() -> bool:
-    return bool(os.environ.get("ADZUNA_APP_ID") and os.environ.get("ADZUNA_APP_KEY"))
+    return bool(settings.get("ADZUNA_APP_ID") and settings.get("ADZUNA_APP_KEY"))
 
 
 def build_params(criteria: Criteria, title: str) -> dict:
     params = {
-        "app_id": os.environ.get("ADZUNA_APP_ID", ""),
-        "app_key": os.environ.get("ADZUNA_APP_KEY", ""),
+        "app_id": settings.get("ADZUNA_APP_ID"),
+        "app_key": settings.get("ADZUNA_APP_KEY"),
         "what": title,
         "results_per_page": 50,
         "content-type": "application/json",

@@ -1,14 +1,78 @@
 const $ = (id) => document.getElementById(id);
 const lines = (v) => v.split("\n").map((s) => s.trim()).filter(Boolean);
 const num = (v) => (v === "" ? null : Number(v));
+const el = (tag, props = {}, ...children) => {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children.filter((c) => c !== null && c !== undefined));
+  return node;
+};
 
-async function errorText(resp) {
-  try {
-    return (await resp.json()).detail || resp.statusText;
-  } catch {
-    return resp.statusText;
+const STATUSES = {
+  a_postuler: "À postuler",
+  postule: "Postulé",
+  entrevue: "Entrevue",
+  offre_recue: "Offre reçue",
+  refus: "Refus",
+};
+
+let savedKeys = new Set();
+
+async function api(path, options = {}) {
+  const init = { ...options };
+  if (options.json !== undefined) {
+    init.headers = { "Content-Type": "application/json" };
+    init.body = JSON.stringify(options.json);
   }
+  const resp = await fetch(path, init);
+  let body = null;
+  try {
+    body = await resp.json();
+  } catch {
+    /* réponse vide */
+  }
+  if (!resp.ok) throw new Error((body && body.detail) || resp.statusText);
+  return body;
 }
+
+const offerKey = (o) => `${o.source}/${o.id}`;
+
+/* ---------- Onglets ---------- */
+
+function showTab(name) {
+  for (const btn of document.querySelectorAll(".tabs button")) {
+    btn.setAttribute("aria-selected", String(btn.dataset.tab === name));
+  }
+  for (const tab of document.querySelectorAll(".tab")) {
+    tab.hidden = tab.id !== `tab-${name}`;
+  }
+  if (name === "saved") loadSaved();
+  if (name === "settings") loadSettings();
+}
+
+for (const btn of document.querySelectorAll(".tabs button")) {
+  btn.addEventListener("click", () => showTab(btn.dataset.tab));
+}
+
+/* ---------- Avertissement de configuration ---------- */
+
+async function refreshWarning() {
+  const { claude, adzuna } = await api("/api/status");
+  const missing = [!claude && "la clé Claude", !adzuna && "les clés Adzuna"].filter(Boolean);
+  const warning = $("config-warning");
+  warning.replaceChildren();
+  warning.hidden = !missing.length;
+  if (missing.length) {
+    const link = el("a", { href: "#", textContent: "onglet Paramètres" });
+    link.addEventListener("click", (e) => {
+      e.preventDefault();
+      showTab("settings");
+    });
+    warning.append(`Il manque ${missing.join(" et ")}. Ajoutez-les dans l'`, link, ".");
+  }
+  return { claude, adzuna };
+}
+
+/* ---------- Profil et critères ---------- */
 
 function fillCriteria(c) {
   const f = $("criteria-form");
@@ -17,6 +81,11 @@ function fillCriteria(c) {
   f.radius_km.value = c.radius_km ?? 50;
   f.skills.value = (c.skills || []).join("\n");
   f.min_years_experience.value = c.min_years_experience ?? "";
+  f.min_salary.value = c.min_salary ?? "";
+  for (const input of f.querySelectorAll("input[type=checkbox]")) {
+    input.checked = (c[input.name] || []).includes(input.value);
+  }
+  $("criteria-section").hidden = false;
 }
 
 function readCriteria() {
@@ -34,76 +103,167 @@ function readCriteria() {
   };
 }
 
-function renderResults(matches) {
-  const list = $("results");
-  list.replaceChildren();
-  if (!matches.length) {
-    list.textContent = "Aucune offre ne correspond. Essayez d'élargir vos critères.";
+function showProfile(profile) {
+  const p = $("profile-summary");
+  p.hidden = !profile;
+  if (profile) {
+    const parts = [profile.target_titles[0], profile.region, `${profile.years_experience} ans d'expérience`];
+    p.textContent = `Profil mémorisé : ${parts.filter(Boolean).join(" · ")}. Déposez un nouveau CV pour le remplacer.`;
   }
-  for (const m of matches) {
-    const li = document.createElement("li");
-    const a = document.createElement("a");
-    a.href = m.offer.url;
-    a.target = "_blank";
-    a.rel = "noopener";
-    a.textContent = m.offer.title;
-    const score = document.createElement("span");
-    score.className = "score";
-    score.textContent = `${m.score} %`;
-    const meta = document.createElement("p");
-    meta.textContent = [m.offer.company, m.offer.location].filter(Boolean).join(" · ");
-    const why = document.createElement("p");
-    why.className = "hint";
-    why.textContent = m.reasons.join(" · ");
-    li.append(score, a, meta, why);
-    if (m.missing_skills.length) {
-      const miss = document.createElement("p");
-      miss.className = "hint";
-      miss.textContent = `Compétences non mentionnées : ${m.missing_skills.join(", ")}`;
-      li.append(miss);
-    }
-    list.append(li);
-  }
-  $("results-section").hidden = false;
+}
+
+async function loadProfile() {
+  const { profile, criteria } = await api("/api/profile");
+  showProfile(profile);
+  if (criteria) fillCriteria(criteria);
 }
 
 $("cv-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   $("cv-status").textContent = "Analyse du CV en cours…";
-  const resp = await fetch("/api/cv", { method: "POST", body: new FormData(e.target) });
-  if (!resp.ok) {
-    $("cv-status").textContent = `Erreur : ${await errorText(resp)}`;
-    return;
+  try {
+    const { profile, criteria } = await api("/api/cv", { method: "POST", body: new FormData(e.target) });
+    fillCriteria(criteria);
+    showProfile(profile);
+    $("cv-status").textContent = "Profil extrait et mémorisé. Vérifiez et ajustez vos critères.";
+  } catch (err) {
+    $("cv-status").textContent = `Erreur : ${err.message}`;
   }
-  const { criteria } = await resp.json();
-  fillCriteria(criteria);
-  $("cv-status").textContent = "Profil extrait. Vérifiez et ajustez vos critères.";
-  $("criteria-section").hidden = false;
 });
+
+/* ---------- Recherche ---------- */
+
+function renderResults(matches) {
+  const list = $("results");
+  list.replaceChildren();
+  if (!matches.length) {
+    list.append(el("p", { textContent: "Aucune offre ne correspond. Essayez d'élargir vos critères." }));
+  }
+  for (const m of matches) {
+    const keep = el("button", { type: "button", className: "secondary small" });
+    const setKept = (kept) => {
+      keep.textContent = kept ? "Gardée ✓" : "Garder";
+      keep.disabled = kept;
+    };
+    setKept(savedKeys.has(offerKey(m.offer)));
+    keep.addEventListener("click", async () => {
+      await api("/api/favorites", { method: "POST", json: { offer: m.offer, score: m.score } });
+      savedKeys.add(offerKey(m.offer));
+      setKept(true);
+      updateSavedCount();
+    });
+    list.append(
+      el(
+        "li",
+        {},
+        el("span", { className: "score", textContent: `${m.score} %` }),
+        el("a", { href: m.offer.url, target: "_blank", rel: "noopener", textContent: m.offer.title }),
+        el("p", { textContent: [m.offer.company, m.offer.location].filter(Boolean).join(" · ") }),
+        el("p", { className: "hint", textContent: m.reasons.join(" · ") }),
+        m.missing_skills.length
+          ? el("p", { className: "hint", textContent: `Compétences non mentionnées : ${m.missing_skills.join(", ")}` })
+          : null,
+        keep,
+      ),
+    );
+  }
+  $("results-section").hidden = false;
+}
 
 $("criteria-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   $("search-status").textContent = "Recherche en cours…";
-  const resp = await fetch("/api/search", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(readCriteria()),
-  });
-  if (!resp.ok) {
-    $("search-status").textContent = `Erreur : ${await errorText(resp)}`;
-    return;
+  try {
+    const matches = await api("/api/search", { method: "POST", json: readCriteria() });
+    $("search-status").textContent = "";
+    renderResults(matches);
+  } catch (err) {
+    $("search-status").textContent = `Erreur : ${err.message}`;
   }
-  $("search-status").textContent = "";
-  renderResults(await resp.json());
 });
 
-(async () => {
-  const resp = await fetch("/api/status");
-  if (!resp.ok) return;
-  const { claude, adzuna } = await resp.json();
-  const missing = [!claude && "Claude (ANTHROPIC_API_KEY)", !adzuna && "Adzuna (ADZUNA_APP_ID et ADZUNA_APP_KEY)"].filter(Boolean);
-  if (missing.length) {
-    $("config-warning").textContent = `Clés manquantes dans le fichier .env : ${missing.join(", ")}.`;
-    $("config-warning").hidden = false;
+/* ---------- Mes offres ---------- */
+
+function updateSavedCount() {
+  $("saved-count").textContent = savedKeys.size ? `(${savedKeys.size})` : "";
+}
+
+async function loadSaved() {
+  const favorites = await api("/api/favorites");
+  savedKeys = new Set(favorites.map((f) => offerKey(f.offer)));
+  updateSavedCount();
+  const list = $("saved");
+  list.replaceChildren();
+  if (!favorites.length) {
+    list.append(el("p", { className: "hint", textContent: "Aucune offre gardée pour l'instant. Utilisez « Garder » dans les résultats." }));
   }
+  for (const f of favorites) {
+    const path = `/api/favorites/${encodeURIComponent(f.offer.source)}/${encodeURIComponent(f.offer.id)}`;
+    const select = el("select", { ariaLabel: "Statut" });
+    for (const [value, label] of Object.entries(STATUSES)) {
+      select.append(el("option", { value, textContent: label, selected: value === f.status }));
+    }
+    select.addEventListener("change", () => api(path, { method: "PATCH", json: { status: select.value } }));
+    const note = el("textarea", { rows: 2, value: f.note, placeholder: "Notes (contact, date d'entrevue…)" });
+    note.addEventListener("change", () => api(path, { method: "PATCH", json: { note: note.value } }));
+    const remove = el("button", { type: "button", className: "secondary small", textContent: "Retirer" });
+    remove.addEventListener("click", async () => {
+      await api(path, { method: "DELETE" });
+      loadSaved();
+    });
+    list.append(
+      el(
+        "li",
+        { className: "saved-item" },
+        f.score !== null ? el("span", { className: "score", textContent: `${f.score} %` }) : null,
+        el("a", { href: f.offer.url, target: "_blank", rel: "noopener", textContent: f.offer.title }),
+        el("p", { textContent: [f.offer.company, f.offer.location].filter(Boolean).join(" · ") }),
+        el("div", { className: "row" }, select, remove),
+        note,
+      ),
+    );
+  }
+}
+
+/* ---------- Paramètres ---------- */
+
+async function loadSettings() {
+  const status = await api("/api/settings");
+  for (const badge of document.querySelectorAll(".badge")) {
+    const ok = status[badge.dataset.key];
+    badge.textContent = ok ? "enregistrée" : "manquante";
+    badge.className = `badge ${ok ? "ok" : "missing"}`;
+  }
+}
+
+$("settings-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const update = {};
+  for (const input of e.target.querySelectorAll("input")) {
+    if (input.value.trim()) update[input.name] = input.value.trim();
+  }
+  try {
+    await api("/api/settings", { method: "PUT", json: update });
+    e.target.reset();
+    $("settings-status").textContent = "Clés enregistrées.";
+    await loadSettings();
+    await refreshWarning();
+  } catch (err) {
+    $("settings-status").textContent = `Erreur : ${err.message}`;
+  }
+});
+
+$("forget-profile").addEventListener("click", async () => {
+  await api("/api/profile", { method: "DELETE" });
+  showProfile(null);
+  $("criteria-form").reset();
+  $("criteria-section").hidden = true;
+  $("settings-status").textContent = "Profil effacé.";
+});
+
+/* ---------- Démarrage ---------- */
+
+(async () => {
+  const [{ claude, adzuna }] = await Promise.all([refreshWarning(), loadProfile(), loadSaved()]);
+  if (!claude && !adzuna) showTab("settings");
 })();

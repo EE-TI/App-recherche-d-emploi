@@ -25,3 +25,20 @@ button { padding: 10px 16px; border: 0; border-radius: 6px; background: var(--ac
 #results p { margin: 4px 0; }
 .score { float: right; font-weight: 600; }
 .warning { padding: 10px 12px; border: 1px solid #c77700; border-radius: 6px; color: #c77700; }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin-bottom: 1rem; }
+.tabs button { background: transparent; color: var(--muted); border-radius: 6px 6px 0 0; padding: 8px 14px; }
+.tabs button[aria-selected="true"] { color: var(--accent); border-bottom: 2px solid var(--accent); font-weight: 600; }
+button.secondary { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
+button.small { padding: 4px 10px; font-size: 0.9rem; }
+button:disabled { opacity: 0.6; cursor: default; }
+.warning a { color: inherit; }
+.badge { font-size: 0.8rem; padding: 1px 8px; border-radius: 10px; margin-left: 6px; }
+.badge.ok { color: #1a7f37; border: 1px solid #1a7f37; }
+.badge.missing { color: #c77700; border: 1px solid #c77700; }
+#saved { list-style: none; padding: 0; }
+.saved-item { padding: 12px 0; border-bottom: 1px solid var(--border); }
+.saved-item a { color: var(--accent); font-weight: 600; }
+.saved-item p { margin: 4px 0; }
+.row { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
+select { padding: 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: inherit; font: inherit; }
+label .hint { display: block; }

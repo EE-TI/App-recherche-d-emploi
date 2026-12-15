@@ -9,48 +9,90 @@
 <body>
   <main>
     <h1>Recherche d'emploi</h1>
+    <nav class="tabs" role="tablist">
+      <button type="button" role="tab" data-tab="search" aria-selected="true">Recherche</button>
+      <button type="button" role="tab" data-tab="saved" aria-selected="false">Mes offres <span id="saved-count"></span></button>
+      <button type="button" role="tab" data-tab="settings" aria-selected="false">Paramètres</button>
+    </nav>
+
     <p id="config-warning" class="warning" hidden></p>
 
-    <section>
-      <h2>1. Déposez votre CV</h2>
-      <p class="hint">PDF, Word (.docx), texte ou photo. Le fichier n'est pas conservé.</p>
-      <form id="cv-form">
-        <input type="file" name="file" accept=".pdf,.docx,.txt,.md,.png,.jpg,.jpeg,.webp" required>
-        <button type="submit">Analyser le CV</button>
-      </form>
-      <p id="cv-status" class="status"></p>
-    </section>
+    <!-- Recherche -->
+    <div id="tab-search" class="tab">
+      <section>
+        <h2>1. Votre CV</h2>
+        <p id="profile-summary" class="hint" hidden></p>
+        <p class="hint">PDF, Word (.docx), texte ou photo. Le fichier n'est pas conservé, seul le profil extrait l'est.</p>
+        <form id="cv-form">
+          <input type="file" name="file" accept=".pdf,.docx,.txt,.md,.png,.jpg,.jpeg,.webp" required>
+          <button type="submit">Analyser le CV</button>
+        </form>
+        <p id="cv-status" class="status" role="status"></p>
+      </section>
 
-    <section id="criteria-section" hidden>
-      <h2>2. Vérifiez vos critères</h2>
-      <form id="criteria-form">
-        <label>Titres visés (un par ligne)<textarea name="titles" rows="3"></textarea></label>
-        <label>Région<input name="region"></label>
-        <label>Rayon (km)<input name="radius_km" type="number" min="0" value="50"></label>
-        <label>Compétences (une par ligne)<textarea name="skills" rows="5"></textarea></label>
-        <label>Années d'expérience<input name="min_years_experience" type="number" step="0.5" min="0"></label>
-        <label>Salaire annuel minimum ($)<input name="min_salary" type="number" step="1000" min="0"></label>
-        <fieldset>
-          <legend>Horaire</legend>
-          <label><input type="checkbox" name="schedules" value="temps_plein"> Temps plein</label>
-          <label><input type="checkbox" name="schedules" value="temps_partiel"> Temps partiel</label>
-          <label><input type="checkbox" name="schedules" value="contractuel"> Contractuel</label>
-        </fieldset>
-        <fieldset>
-          <legend>Mode de travail</legend>
-          <label><input type="checkbox" name="work_modes" value="presentiel"> Présentiel</label>
-          <label><input type="checkbox" name="work_modes" value="hybride"> Hybride</label>
-          <label><input type="checkbox" name="work_modes" value="teletravail"> Télétravail</label>
-        </fieldset>
-        <button type="submit">Chercher des offres</button>
-      </form>
-      <p id="search-status" class="status"></p>
-    </section>
+      <section id="criteria-section" hidden>
+        <h2>2. Vos critères</h2>
+        <form id="criteria-form">
+          <label>Titres visés (un par ligne)<textarea name="titles" rows="3"></textarea></label>
+          <label>Région<input name="region"></label>
+          <label>Rayon (km)<input name="radius_km" type="number" min="0" value="50"></label>
+          <label>Compétences (une par ligne)<textarea name="skills" rows="5"></textarea></label>
+          <label>Années d'expérience<input name="min_years_experience" type="number" step="0.5" min="0"></label>
+          <label>Salaire annuel minimum ($)<input name="min_salary" type="number" step="1000" min="0"></label>
+          <fieldset>
+            <legend>Horaire</legend>
+            <label><input type="checkbox" name="schedules" value="temps_plein"> Temps plein</label>
+            <label><input type="checkbox" name="schedules" value="temps_partiel"> Temps partiel</label>
+            <label><input type="checkbox" name="schedules" value="contractuel"> Contractuel</label>
+          </fieldset>
+          <fieldset>
+            <legend>Mode de travail</legend>
+            <label><input type="checkbox" name="work_modes" value="presentiel"> Présentiel</label>
+            <label><input type="checkbox" name="work_modes" value="hybride"> Hybride</label>
+            <label><input type="checkbox" name="work_modes" value="teletravail"> Télétravail</label>
+          </fieldset>
+          <button type="submit">Chercher des offres</button>
+        </form>
+        <p id="search-status" class="status" role="status"></p>
+      </section>
 
-    <section id="results-section" hidden>
-      <h2>3. Offres correspondantes</h2>
-      <ol id="results"></ol>
-    </section>
+      <section id="results-section" hidden>
+        <h2>3. Offres correspondantes</h2>
+        <ol id="results"></ol>
+      </section>
+    </div>
+
+    <!-- Mes offres -->
+    <div id="tab-saved" class="tab" hidden>
+      <h2>Mes offres</h2>
+      <p class="hint">Les offres gardées et l'avancement de vos candidatures, enregistrés sur cet ordinateur.</p>
+      <ul id="saved"></ul>
+    </div>
+
+    <!-- Paramètres -->
+    <div id="tab-settings" class="tab" hidden>
+      <h2>Paramètres</h2>
+      <p class="hint">Les clés sont rangées dans le coffre d'identifiants de votre ordinateur. Laissez un champ vide pour garder la clé actuelle.</p>
+      <form id="settings-form">
+        <label>Clé Claude <span class="badge" data-key="ANTHROPIC_API_KEY"></span>
+          <input name="ANTHROPIC_API_KEY" type="password" autocomplete="off" placeholder="sk-ant-...">
+          <span class="hint">À créer sur console.anthropic.com, section API Keys.</span>
+        </label>
+        <label>Adzuna : Application ID <span class="badge" data-key="ADZUNA_APP_ID"></span>
+          <input name="ADZUNA_APP_ID" autocomplete="off">
+        </label>
+        <label>Adzuna : Application Key <span class="badge" data-key="ADZUNA_APP_KEY"></span>
+          <input name="ADZUNA_APP_KEY" type="password" autocomplete="off">
+          <span class="hint">Gratuites sur developer.adzuna.com, page Dashboard.</span>
+        </label>
+        <button type="submit">Enregistrer</button>
+      </form>
+      <p id="settings-status" class="status" role="status"></p>
+
+      <h2>Mes données</h2>
+      <p class="hint">Effacer le profil tiré de votre CV et vos critères. Les offres suivies sont conservées.</p>
+      <button type="button" id="forget-profile" class="secondary">Effacer mon profil</button>
+    </div>
   </main>
   <script src="/static/app.js"></script>
 </body>
