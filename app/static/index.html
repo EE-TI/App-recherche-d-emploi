@@ -9,10 +9,42 @@
 <body>
   <main>
     <h1>Recherche d'emploi</h1>
+
+    <!-- Connexion (version en ligne) -->
+    <div id="login-area" hidden>
+      <section id="login-section">
+        <h2>Connexion</h2>
+        <form id="login-form">
+          <label>Courriel<input name="email" type="email" autocomplete="username" required></label>
+          <label>Mot de passe<input name="password" type="password" autocomplete="current-password" required></label>
+          <button type="submit">Se connecter</button>
+        </form>
+        <p id="login-status" class="status" role="status"></p>
+        <p class="hint">Pas encore de compte ? <a href="#" id="show-signup">Créer un compte</a></p>
+      </section>
+      <section id="signup-section" hidden>
+        <h2>Créer un compte</h2>
+        <form id="signup-form">
+          <label>Courriel<input name="email" type="email" autocomplete="username" required></label>
+          <label>Mot de passe (10 caractères ou plus)<input name="password" type="password" minlength="10" autocomplete="new-password" required></label>
+          <label id="invitation-label" hidden>Code d'invitation<input name="invitation" autocomplete="off"></label>
+          <label class="consent"><input type="checkbox" name="consent" required>
+            J'accepte que le texte de mon CV soit envoyé à Claude (Anthropic, aux États-Unis) pour en tirer mon profil,
+            et que mon profil, mes critères et mes offres suivies soient conservés jusqu'à la suppression de mon compte.
+            <a href="/static/confidentialite.html" target="_blank">Politique de confidentialité</a>
+          </label>
+          <button type="submit">Créer mon compte</button>
+        </form>
+        <p id="signup-status" class="status" role="status"></p>
+        <p class="hint">Déjà inscrit ? <a href="#" id="show-login">Se connecter</a></p>
+      </section>
+    </div>
+
+    <div id="app-area" hidden>
     <nav class="tabs" role="tablist">
       <button type="button" role="tab" data-tab="search" aria-selected="true">Recherche</button>
       <button type="button" role="tab" data-tab="saved" aria-selected="false">Mes offres <span id="saved-count"></span></button>
-      <button type="button" role="tab" data-tab="settings" aria-selected="false">Paramètres</button>
+      <button type="button" role="tab" data-tab="settings" aria-selected="false" id="settings-tab-label">Paramètres</button>
     </nav>
 
     <p id="config-warning" class="warning" hidden></p>
@@ -65,12 +97,19 @@
     <!-- Mes offres -->
     <div id="tab-saved" class="tab" hidden>
       <h2>Mes offres</h2>
-      <p class="hint">Les offres gardées et l'avancement de vos candidatures, enregistrés sur cet ordinateur.</p>
+      <p class="hint" id="saved-hint">Les offres gardées et l'avancement de vos candidatures, enregistrés sur cet ordinateur.</p>
       <ul id="saved"></ul>
     </div>
 
     <!-- Paramètres -->
     <div id="tab-settings" class="tab" hidden>
+      <div id="account-area" hidden>
+        <h2>Mon compte</h2>
+        <p>Connecté en tant que <strong id="account-email"></strong></p>
+        <button type="button" id="logout" class="secondary">Se déconnecter</button>
+      </div>
+
+      <div id="keys-area">
       <h2>Paramètres</h2>
       <p class="hint">Les clés sont rangées dans le coffre d'identifiants de votre ordinateur. Laissez un champ vide pour garder la clé actuelle.</p>
       <form id="settings-form">
@@ -87,11 +126,19 @@
         </label>
         <button type="submit">Enregistrer</button>
       </form>
+      </div>
       <p id="settings-status" class="status" role="status"></p>
 
       <h2>Mes données</h2>
       <p class="hint">Effacer le profil tiré de votre CV et vos critères. Les offres suivies sont conservées.</p>
       <button type="button" id="forget-profile" class="secondary">Effacer mon profil</button>
+
+      <div id="delete-area" hidden>
+        <p class="hint">Supprimer définitivement votre compte, votre profil, vos critères et vos offres suivies.</p>
+        <button type="button" id="delete-account" class="secondary danger">Supprimer mon compte</button>
+      </div>
+      <p class="hint"><a href="/static/confidentialite.html" target="_blank">Politique de confidentialité</a></p>
+    </div>
     </div>
   </main>
   <script src="/static/app.js"></script>

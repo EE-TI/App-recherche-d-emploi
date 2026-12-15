@@ -1,0 +1,20 @@
+name: Image en ligne
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Construire l'image
+        run: docker build -t recherche-emploi .
+      - name: Vérifier que le service répond
+        run: |
+          docker run -d --name app -p 8000:8000 recherche-emploi
+          for i in $(seq 30); do curl -sf localhost:8000/api/status && break; sleep 1; done
+          curl -sf localhost:8000/api/status | grep -q '"en_ligne":true'
+          test "$(curl -s -o /dev/null -w '%{http_code}' localhost:8000/api/favorites)" = 401
+          docker logs app

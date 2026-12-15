@@ -1,12 +1,18 @@
-"""Sauvegarde locale (SQLite) du profil, des critères et des offres suivies."""
+"""Sauvegarde (SQLite) des comptes, du profil, des critères et des offres suivies.
+
+Sur l'ordinateur (application de bureau), tout appartient à l'utilisateur « local ».
+En ligne, chaque compte a ses propres données, séparées par user_id.
+"""
 
 import json
 import sqlite3
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from enum import Enum
 
 from . import settings
 from .models import Criteria, JobOffer, Profile
+
+LOCAL = "local"
 
 
 class Status(str, Enum):
@@ -18,8 +24,27 @@ class Status(str, Enum):
 
 
 SCHEMA = """
-CREATE TABLE IF NOT EXISTS state (key TEXT PRIMARY KEY, value TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS favorites (
+PRAGMA foreign_keys = ON;
+CREATE TABLE IF NOT EXISTS users (
+    id TEXT PRIMARY KEY,
+    email TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    consent_at TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sessions (
+    token_hash TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+    expires_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS user_state (
+    user_id TEXT NOT NULL,
+    key TEXT NOT NULL,
+    value TEXT NOT NULL,
+    PRIMARY KEY (user_id, key)
+);
+CREATE TABLE IF NOT EXISTS user_favorites (
+    user_id TEXT NOT NULL,
     source TEXT NOT NULL,
     offer_id TEXT NOT NULL,
     offer TEXT NOT NULL,
@@ -28,7 +53,7 @@ CREATE TABLE IF NOT EXISTS favorites (
     note TEXT NOT NULL DEFAULT '',
     added_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
-    PRIMARY KEY (source, offer_id)
+    PRIMARY KEY (user_id, source, offer_id)
 );
 """
 
@@ -44,39 +69,114 @@ def connect() -> sqlite3.Connection:
     return conn
 
 
-def _put(key: str, value: str) -> None:
-    with connect() as conn:
-        conn.execute("INSERT OR REPLACE INTO state (key, value) VALUES (?, ?)", (key, value))
+# --- Comptes (mode en ligne) ------------------------------------------------
+
+def create_user(user_id: str, email: str, password_hash: str) -> bool:
+    now = _now()
+    try:
+        with connect() as conn:
+            conn.execute(
+                "INSERT INTO users (id, email, password_hash, consent_at, created_at) VALUES (?, ?, ?, ?, ?)",
+                (user_id, email, password_hash, now, now),
+            )
+    except sqlite3.IntegrityError:
+        return False
+    return True
 
 
-def _get(key: str) -> str | None:
+def find_user(email: str) -> sqlite3.Row | None:
     with connect() as conn:
-        row = conn.execute("SELECT value FROM state WHERE key = ?", (key,)).fetchone()
+        return conn.execute("SELECT * FROM users WHERE email = ?", (email,)).fetchone()
+
+
+def get_user(user_id: str) -> sqlite3.Row | None:
+    with connect() as conn:
+        return conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+
+
+def add_session(token_hash: str, user_id: str, expires_at: str) -> None:
+    with connect() as conn:
+        conn.execute("DELETE FROM sessions WHERE expires_at < ?", (_now(),))
+        conn.execute(
+            "INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)",
+            (token_hash, user_id, expires_at),
+        )
+
+
+def session_user(token_hash: str) -> str | None:
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT user_id FROM sessions WHERE token_hash = ? AND expires_at > ?", (token_hash, _now())
+        ).fetchone()
+    return row["user_id"] if row else None
+
+
+def remove_session(token_hash: str) -> None:
+    with connect() as conn:
+        conn.execute("DELETE FROM sessions WHERE token_hash = ?", (token_hash,))
+
+
+def delete_user(user_id: str) -> None:
+    """Supprime le compte et toutes ses données (droit à l'effacement, Loi 25)."""
+    with connect() as conn:
+        conn.execute("DELETE FROM user_state WHERE user_id = ?", (user_id,))
+        conn.execute("DELETE FROM user_favorites WHERE user_id = ?", (user_id,))
+        conn.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
+        conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
+
+
+def count_cv_today(user: str) -> int:
+    return int(_get(user, f"cv:{date.today().isoformat()}") or 0)
+
+
+def record_cv(user: str) -> None:
+    key = f"cv:{date.today().isoformat()}"
+    with connect() as conn:
+        conn.execute("DELETE FROM user_state WHERE user_id = ? AND key LIKE 'cv:%' AND key != ?", (user, key))
+    _put(user, key, str(count_cv_today(user) + 1))
+
+
+# --- Profil et critères -----------------------------------------------------
+
+def _put(user: str, key: str, value: str) -> None:
+    with connect() as conn:
+        conn.execute(
+            "INSERT OR REPLACE INTO user_state (user_id, key, value) VALUES (?, ?, ?)", (user, key, value)
+        )
+
+
+def _get(user: str, key: str) -> str | None:
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT value FROM user_state WHERE user_id = ? AND key = ?", (user, key)
+        ).fetchone()
     return row["value"] if row else None
 
 
-def save_profile(profile: Profile) -> None:
-    _put("profile", profile.model_dump_json())
+def save_profile(profile: Profile, user: str = LOCAL) -> None:
+    _put(user, "profile", profile.model_dump_json())
 
 
-def load_profile() -> Profile | None:
-    raw = _get("profile")
+def load_profile(user: str = LOCAL) -> Profile | None:
+    raw = _get(user, "profile")
     return Profile.model_validate_json(raw) if raw else None
 
 
-def save_criteria(criteria: Criteria) -> None:
-    _put("criteria", criteria.model_dump_json())
+def save_criteria(criteria: Criteria, user: str = LOCAL) -> None:
+    _put(user, "criteria", criteria.model_dump_json())
 
 
-def load_criteria() -> Criteria | None:
-    raw = _get("criteria")
+def load_criteria(user: str = LOCAL) -> Criteria | None:
+    raw = _get(user, "criteria")
     return Criteria.model_validate_json(raw) if raw else None
 
 
-def forget_profile() -> None:
+def forget_profile(user: str = LOCAL) -> None:
     with connect() as conn:
-        conn.execute("DELETE FROM state WHERE key IN ('profile', 'criteria')")
+        conn.execute("DELETE FROM user_state WHERE user_id = ? AND key IN ('profile', 'criteria')", (user,))
 
+
+# --- Offres suivies ---------------------------------------------------------
 
 def _favorite(row: sqlite3.Row) -> dict:
     return {
@@ -89,48 +189,53 @@ def _favorite(row: sqlite3.Row) -> dict:
     }
 
 
-def add_favorite(offer: JobOffer, score: int | None = None) -> dict:
+def add_favorite(offer: JobOffer, score: int | None = None, user: str = LOCAL) -> dict:
     now = _now()
     with connect() as conn:
         conn.execute(
-            """INSERT INTO favorites (source, offer_id, offer, score, added_at, updated_at)
-               VALUES (?, ?, ?, ?, ?, ?)
-               ON CONFLICT (source, offer_id) DO UPDATE SET offer = excluded.offer""",
-            (offer.source, offer.id, offer.model_dump_json(), score, now, now),
+            """INSERT INTO user_favorites (user_id, source, offer_id, offer, score, added_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?)
+               ON CONFLICT (user_id, source, offer_id) DO UPDATE SET offer = excluded.offer""",
+            (user, offer.source, offer.id, offer.model_dump_json(), score, now, now),
         )
-    return get_favorite(offer.source, offer.id)
+    return get_favorite(offer.source, offer.id, user)
 
 
-def get_favorite(source: str, offer_id: str) -> dict | None:
+def get_favorite(source: str, offer_id: str, user: str = LOCAL) -> dict | None:
     with connect() as conn:
         row = conn.execute(
-            "SELECT * FROM favorites WHERE source = ? AND offer_id = ?", (source, offer_id)
+            "SELECT * FROM user_favorites WHERE user_id = ? AND source = ? AND offer_id = ?",
+            (user, source, offer_id),
         ).fetchone()
     return _favorite(row) if row else None
 
 
-def list_favorites() -> list[dict]:
+def list_favorites(user: str = LOCAL) -> list[dict]:
     with connect() as conn:
-        rows = conn.execute("SELECT * FROM favorites ORDER BY updated_at DESC").fetchall()
+        rows = conn.execute(
+            "SELECT * FROM user_favorites WHERE user_id = ? ORDER BY updated_at DESC", (user,)
+        ).fetchall()
     return [_favorite(r) for r in rows]
 
 
-def update_favorite(source: str, offer_id: str, status: Status | None, note: str | None) -> dict | None:
+def update_favorite(
+    source: str, offer_id: str, status: Status | None, note: str | None, user: str = LOCAL
+) -> dict | None:
+    where = "WHERE user_id = ? AND source = ? AND offer_id = ?"
     with connect() as conn:
         if status is not None:
-            conn.execute(
-                "UPDATE favorites SET status = ?, updated_at = ? WHERE source = ? AND offer_id = ?",
-                (status.value, _now(), source, offer_id),
-            )
+            conn.execute(f"UPDATE user_favorites SET status = ?, updated_at = ? {where}",
+                         (status.value, _now(), user, source, offer_id))
         if note is not None:
-            conn.execute(
-                "UPDATE favorites SET note = ?, updated_at = ? WHERE source = ? AND offer_id = ?",
-                (note, _now(), source, offer_id),
-            )
-    return get_favorite(source, offer_id)
+            conn.execute(f"UPDATE user_favorites SET note = ?, updated_at = ? {where}",
+                         (note, _now(), user, source, offer_id))
+    return get_favorite(source, offer_id, user)
 
 
-def remove_favorite(source: str, offer_id: str) -> bool:
+def remove_favorite(source: str, offer_id: str, user: str = LOCAL) -> bool:
     with connect() as conn:
-        cur = conn.execute("DELETE FROM favorites WHERE source = ? AND offer_id = ?", (source, offer_id))
+        cur = conn.execute(
+            "DELETE FROM user_favorites WHERE user_id = ? AND source = ? AND offer_id = ?",
+            (user, source, offer_id),
+        )
     return cur.rowcount > 0

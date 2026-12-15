@@ -20,7 +20,8 @@ def test_settings_saved_in_keyring_never_returned(client, isolated):
     assert resp.json() == {"ANTHROPIC_API_KEY": True, "ADZUNA_APP_ID": True, "ADZUNA_APP_KEY": False}
     assert "sk-test" not in resp.text
     assert isolated.store[(settings.SERVICE, "ANTHROPIC_API_KEY")] == "sk-test"
-    assert client.get("/api/status").json() == {"claude": True, "adzuna": False}
+    st = client.get("/api/status").json()
+    assert (st["claude"], st["adzuna"], st["en_ligne"]) == (True, False, False)
 
     client.put("/api/settings", json={"ADZUNA_APP_ID": ""})
     assert settings.get("ADZUNA_APP_ID") == ""
