@@ -5,6 +5,7 @@ import os
 
 import anthropic
 
+from . import settings
 from .cv_parser import CvContent
 from .models import Profile
 
@@ -23,7 +24,7 @@ class ExtractionRefused(RuntimeError):
 
 
 def _client() -> anthropic.Anthropic:
-    return anthropic.Anthropic()
+    return anthropic.Anthropic(api_key=settings.get("ANTHROPIC_API_KEY"))
 
 
 def _model() -> str:
