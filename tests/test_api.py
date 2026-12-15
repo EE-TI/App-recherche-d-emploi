@@ -64,5 +64,6 @@ def test_search_reports_bad_adzuna_keys(client, monkeypatch):
 
 def test_status(client, monkeypatch):
     monkeypatch.delenv("ADZUNA_APP_KEY")
-    assert client.get("/api/status").json() == {"claude": True, "adzuna": False}
+    st = client.get("/api/status").json()
+    assert (st["claude"], st["adzuna"], st["en_ligne"]) == (True, False, False)
     assert adzuna.is_configured() is False

@@ -42,3 +42,9 @@ button:disabled { opacity: 0.6; cursor: default; }
 .row { display: flex; gap: 8px; align-items: center; margin: 6px 0; }
 select { padding: 6px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); color: inherit; font: inherit; }
 label .hint { display: block; }
+
+/* Connexion et compte (version en ligne) */
+#login-area { max-width: 28rem; }
+label.consent { display: block; font-weight: normal; font-size: 0.9rem; line-height: 1.4; }
+label.consent input { width: auto; margin-right: 0.4rem; }
+button.danger { color: #b3261e; border-color: #b3261e; }

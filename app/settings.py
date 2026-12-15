@@ -40,6 +40,24 @@ def set(name: str, value: str) -> None:
             pass
 
 
+def hosted() -> bool:
+    """Mode « en ligne » : plusieurs personnes, comptes, clés fournies par le serveur."""
+    return os.environ.get("RECHERCHE_EMPLOI_MODE", "").strip().lower() == "en_ligne"
+
+
+def invitation_code() -> str:
+    """Code demandé à l'inscription en mode en ligne (vide : inscription libre)."""
+    return os.environ.get("RECHERCHE_EMPLOI_CODE_INVITATION", "").strip()
+
+
+def daily_cv_limit() -> int:
+    """Nombre d'analyses de CV par personne et par jour en mode en ligne (coût de l'API Claude)."""
+    try:
+        return int(os.environ.get("RECHERCHE_EMPLOI_LIMITE_CV", "10"))
+    except ValueError:
+        return 10
+
+
 def status() -> dict[str, bool]:
     return {name: bool(get(name)) for name in KEYS}
 

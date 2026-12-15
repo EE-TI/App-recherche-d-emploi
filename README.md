@@ -28,7 +28,39 @@ Paramètres les supprime.
 
 Indeed, LinkedIn et Glassdoor interdisent la collecte automatisée : ils ne sont pas moissonnés.
 
-## Installer sur Windows (recommandé)
+## Version en ligne (aucune installation)
+
+Chacun ouvre l'application dans son navigateur à partir d'un lien, crée son compte et retrouve
+ses données. Les clés Claude et Adzuna sont celles du service : les personnes n'en ont pas besoin.
+Les données sont hébergées à Toronto (Fly.io, région `yyz`).
+
+Mise en ligne, une seule fois :
+1. Créez un compte sur https://fly.io (carte de crédit demandée ; quelques dollars par mois).
+2. Installez `flyctl`, puis dans le dossier du dépôt :
+   ```
+   fly launch --no-deploy --copy-config --name <nom-choisi> --region yyz
+   fly volumes create donnees --region yyz --size 1
+   fly secrets set ANTHROPIC_API_KEY=... ADZUNA_APP_ID=... ADZUNA_APP_KEY=...
+   fly secrets set RECHERCHE_EMPLOI_CODE_INVITATION=<code à remettre aux membres>
+   fly deploy
+   ```
+3. Le service est alors sur `https://<nom-choisi>.fly.dev`.
+
+Pour les mises à jour depuis GitHub : ajoutez la variable de dépôt `FLY_APP` (le nom choisi) et le
+secret `FLY_API_TOKEN` (`fly tokens create deploy`), puis lancez l'action **Déployer la version en ligne**.
+
+Réglages (variables d'environnement) :
+
+| Variable | Rôle |
+|---|---|
+| `RECHERCHE_EMPLOI_MODE=en_ligne` | Active les comptes (déjà défini dans l'image) |
+| `RECHERCHE_EMPLOI_CODE_INVITATION` | Code exigé à l'inscription ; vide = inscription libre |
+| `RECHERCHE_EMPLOI_LIMITE_CV` | Analyses de CV par personne et par jour (10 par défaut), pour contenir le coût de l'API Claude |
+
+Avant l'ouverture aux membres : compléter la page `app/static/confidentialite.html`
+(personne responsable) et réaliser l'EFVP, puisque le CV est envoyé à une API hors Québec.
+
+## Installer sur Windows
 
 1. Dans l'onglet **Releases** du dépôt (ou l'onglet **Actions**, artefact `installateur-windows`),
    téléchargez `RechercheEmploi-Installateur-x.y.z.exe`.
@@ -71,7 +103,8 @@ pytest
 app/
   main.py         routes web (CV, recherche, profil, offres gardées, paramètres)
   settings.py     clés API (coffre-fort Windows ou .env) et dossier de données
-  storage.py      profil, critères et offres gardées (SQLite local)
+  storage.py      comptes, profil, critères et offres gardées (SQLite)
+  auth.py         comptes et sessions de la version en ligne
   cv_parser.py    lecture du CV selon son format
   ai.py           extraction du profil par Claude
   matching.py     filtres et score de correspondance
@@ -81,7 +114,8 @@ app/
 tests/
 recherche_emploi.py   lanceur de bureau (fenêtre de l'application)
 packaging/            construction PyInstaller et installateur Inno Setup
-.github/workflows/    construction automatique de l'installateur Windows
+.github/workflows/    installateur Windows, image et déploiement en ligne
+Dockerfile, fly.toml  version en ligne
 ```
 
 ## Vie privée (Loi 25)

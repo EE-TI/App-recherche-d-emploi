@@ -16,6 +16,7 @@ const STATUSES = {
 };
 
 let savedKeys = new Set();
+let hosted = false;
 
 async function api(path, options = {}) {
   const init = { ...options };
@@ -30,6 +31,7 @@ async function api(path, options = {}) {
   } catch {
     /* réponse vide */
   }
+  if (resp.status === 401 && hosted && !path.startsWith("/api/compte/")) showLogin();
   if (!resp.ok) throw new Error((body && body.detail) || resp.statusText);
   return body;
 }
@@ -61,7 +63,9 @@ async function refreshWarning() {
   const warning = $("config-warning");
   warning.replaceChildren();
   warning.hidden = !missing.length;
-  if (missing.length) {
+  if (missing.length && hosted) {
+    warning.append("Le service n'est pas encore configuré. Prévenez son administrateur.");
+  } else if (missing.length) {
     const link = el("a", { href: "#", textContent: "onglet Paramètres" });
     link.addEventListener("click", (e) => {
       e.preventDefault();
@@ -228,6 +232,7 @@ async function loadSaved() {
 /* ---------- Paramètres ---------- */
 
 async function loadSettings() {
+  if (hosted) return;
   const status = await api("/api/settings");
   for (const badge of document.querySelectorAll(".badge")) {
     const ok = status[badge.dataset.key];
@@ -261,9 +266,82 @@ $("forget-profile").addEventListener("click", async () => {
   $("settings-status").textContent = "Profil effacé.";
 });
 
+/* ---------- Compte (version en ligne) ---------- */
+
+function showLogin() {
+  $("app-area").hidden = true;
+  $("login-area").hidden = false;
+}
+
+function toggleSignup(signup) {
+  $("signup-section").hidden = !signup;
+  $("login-section").hidden = signup;
+}
+
+$("show-signup").addEventListener("click", (e) => {
+  e.preventDefault();
+  toggleSignup(true);
+});
+$("show-login").addEventListener("click", (e) => {
+  e.preventDefault();
+  toggleSignup(false);
+});
+
+async function submitAccount(e, path, statusId) {
+  e.preventDefault();
+  const f = e.target;
+  const body = { email: f.email.value, password: f.password.value };
+  if (f.consent) {
+    body.consent = f.consent.checked;
+    body.invitation = f.invitation.value;
+  }
+  try {
+    await api(path, { method: "POST", json: body });
+    f.reset();
+    $(statusId).textContent = "";
+    await start();
+  } catch (err) {
+    $(statusId).textContent = err.message;
+  }
+}
+
+$("login-form").addEventListener("submit", (e) => submitAccount(e, "/api/compte/connexion", "login-status"));
+$("signup-form").addEventListener("submit", (e) => submitAccount(e, "/api/compte/inscription", "signup-status"));
+
+$("logout").addEventListener("click", async () => {
+  await api("/api/compte/deconnexion", { method: "POST" });
+  location.reload();
+});
+
+$("delete-account").addEventListener("click", async () => {
+  if (!confirm("Supprimer définitivement votre compte et toutes vos données ?")) return;
+  await api("/api/compte", { method: "DELETE" });
+  location.reload();
+});
+
 /* ---------- Démarrage ---------- */
 
-(async () => {
+async function start() {
+  const status = await api("/api/status");
+  hosted = status.en_ligne;
+  if (hosted) {
+    $("settings-tab-label").textContent = "Mon compte";
+    $("keys-area").hidden = true;
+    $("account-area").hidden = false;
+    $("delete-area").hidden = false;
+    $("saved-hint").textContent = "Les offres gardées et l'avancement de vos candidatures, liés à votre compte.";
+    $("invitation-label").hidden = !status.code_invitation;
+    $("signup-form").invitation.required = status.code_invitation;
+    if (!status.connecte) {
+      showLogin();
+      return;
+    }
+    $("account-email").textContent = status.courriel;
+  }
+  $("login-area").hidden = true;
+  $("app-area").hidden = false;
   const [{ claude, adzuna }] = await Promise.all([refreshWarning(), loadProfile(), loadSaved()]);
-  if (!claude && !adzuna) showTab("settings");
-})();
+  if (!hosted && !claude && !adzuna) showTab("settings");
+}
+
+start();
