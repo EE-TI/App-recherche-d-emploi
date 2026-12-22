@@ -48,3 +48,16 @@ label .hint { display: block; }
 label.consent { display: block; font-weight: normal; font-size: 0.9rem; line-height: 1.4; }
 label.consent input { width: auto; margin-right: 0.4rem; }
 button.danger { color: #b3261e; border-color: #b3261e; }
+
+/* v4 */
+.info { background: #eef4fb; border-left: 4px solid var(--accent); padding: 0.6rem 0.8rem; }
+a.button, label.button { display: inline-block; text-decoration: none; cursor: pointer; }
+a.button.secondary, label.button.secondary {
+  border: 1px solid var(--accent); color: var(--accent); background: #fff; border-radius: 6px; padding: 0.3rem 0.7rem; font-size: 0.9rem;
+}
+label.file-button { font-weight: normal; margin: 0; }
+.row { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin: 0.5rem 0; }
+ul.links { padding-left: 1.2rem; }
+ul.links li { margin: 0.25rem 0; }
+#manual-form { border: 1px solid #ddd; border-radius: 8px; padding: 0.8rem; margin: 0.5rem 0; }
+textarea.letter { font-family: inherit; font-size: 0.95rem; }

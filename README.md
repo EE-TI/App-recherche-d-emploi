@@ -28,6 +28,42 @@ Paramètres les supprime.
 
 Indeed, LinkedIn et Glassdoor interdisent la collecte automatisée : ils ne sont pas moissonnés.
 
+## Envoyer l'application à une personne en recherche d'emploi
+
+Envoyez-lui le fichier `RechercheEmploi-portable-x.y.z-windows.zip` (onglet **Actions** du dépôt,
+artefact `portable-windows`, ou onglet **Releases**). Rien à installer : elle décompresse,
+double-clique sur `RechercheEmploi.exe`, et tout reste dans le dossier (clé USB possible).
+Le fichier `LISEZ-MOI.txt` inclus explique chaque étape.
+
+**Aucune clé n'est nécessaire.** Sans clé, l'application analyse le CV sur l'ordinateur,
+prépare les recherches sur Guichet-Emplois, Indeed et LinkedIn, et suit les candidatures.
+Les clés ajoutent des fonctions, dans l'onglet Paramètres :
+
+| Clé | Coût | Ce qu'elle ajoute |
+|---|---|---|
+| Adzuna | Gratuite | Offres affichées dans l'application, classées selon le profil |
+| Claude | Payante à l'usage | Analyse fine du CV (photos et PDF numérisés compris), lettres de présentation |
+
+Ne mettez jamais vos propres clés dans le programme envoyé : chaque personne saisit les siennes.
+
+## Fonctions
+
+- Analyse du CV (locale ou par Claude), critères pré-remplis et modifiables, ou saisie à la main.
+- Recherche : offres Adzuna classées par score, et liens vers Guichet-Emplois, Indeed et LinkedIn.
+- Mes offres : offres gardées ou ajoutées à la main, statut de candidature, notes,
+  lettre de présentation (Claude), exportation vers Excel.
+- Sauvegarde et restauration des données (changer d'ordinateur).
+
+## Sécurité
+
+- Le serveur local n'écoute que sur l'ordinateur (127.0.0.1) et refuse les autres noms d'hôte,
+  ce qui bloque les attaques par « DNS rebinding ».
+- Les requêtes d'écriture venant d'un autre site sont refusées (protection CSRF).
+- En-têtes de sécurité (CSP stricte, anti-iframe, nosniff), liens limités à http et https,
+  cellules Excel neutralisées contre l'injection de formules.
+- Clés dans le coffre-fort du système, jamais renvoyées par l'API ni incluses dans les sauvegardes.
+- CV lu en mémoire et jamais enregistré ; coordonnées exclues du profil.
+
 ## Version en ligne (aucune installation)
 
 Chacun ouvre l'application dans son navigateur à partir d'un lien, crée son compte et retrouve
@@ -91,7 +127,9 @@ pytest
 app/
   main.py         routes web (CV, recherche, profil, offres gardées, paramètres)
   settings.py     clés API (coffre-fort Windows ou .env) et dossier de données
-  storage.py      comptes, profil, critères et offres gardées (SQLite)
+  storage.py      comptes, profil, critères et offres gardées (SQLite), sauvegarde
+  local_profile.py  analyse du CV sans IA
+  job_links.py    liens de recherche vers les sites d'emploi
   auth.py         comptes et sessions de la version en ligne
   cv_parser.py    lecture du CV selon son format
   ai.py           extraction du profil par Claude

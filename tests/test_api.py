@@ -34,10 +34,44 @@ def test_cv_upload_returns_criteria(client, monkeypatch):
     assert "Agile" in seen["cv"].text
 
 
-def test_cv_upload_without_claude_key(client, monkeypatch):
+def test_cv_upload_without_claude_key_uses_local_analysis(client, monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY")
-    resp = client.post("/api/cv", files={"file": ("cv.txt", b"x")})
-    assert resp.status_code == 503
+    monkeypatch.setattr(ai, "extract_profile", lambda cv: pytest.fail("Claude ne doit pas être appelé"))
+    cv = "Chargée de projet TI | Banque | 2018 - présent\nAgile, SQL, Power BI\nMontréal\nFrançais, anglais"
+    resp = client.post("/api/cv", files={"file": ("cv.txt", cv.encode())})
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["methode"] == "locale"
+    assert body["criteria"]["titles"] == ["Chargée de projet TI"]
+    assert {"Agile", "SQL", "Power BI"} <= set(body["criteria"]["skills"])
+    assert body["criteria"]["region"] == "Montréal"
+
+
+def test_image_cv_without_claude_key_explains(client, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY")
+    resp = client.post("/api/cv", files={"file": ("cv.png", b"\x89PNG")})
+    assert resp.status_code == 422 and "clé Claude" in resp.json()["detail"]
+
+
+def test_claude_failure_falls_back_to_local(client, monkeypatch):
+    import anthropic
+
+    def boom(cv):
+        raise anthropic.APIConnectionError(request=httpx.Request("POST", "https://api.anthropic.com"))
+
+    monkeypatch.setattr(ai, "extract_profile", boom)
+    resp = client.post("/api/cv", files={"file": ("cv.txt", "Analyste de données\nSQL".encode())})
+    assert resp.status_code == 200
+    assert resp.json()["methode"] == "locale" and "locale" in resp.json()["avertissement"]
+
+
+def test_search_without_adzuna_gives_links(client, monkeypatch):
+    monkeypatch.delenv("ADZUNA_APP_KEY")
+    resp = client.post("/api/search", json={"titles": ["Analyste"], "region": "Laval"})
+    body = resp.json()
+    assert resp.status_code == 200 and body["adzuna"] is False and body["offres"] == []
+    assert any("indeed" in l["url"] and "Analyste" in l["url"] for l in body["liens"])
+    assert all(l["url"].startswith("https://") for l in body["liens"])
 
 
 def test_search_ranks_adzuna_results(client, monkeypatch):
@@ -49,9 +83,10 @@ def test_search_ranks_adzuna_results(client, monkeypatch):
     monkeypatch.setattr(main.httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(handler)))
     resp = client.post("/api/search", json={"titles": ["Chargé de projet TI"], "skills": ["Agile", "Jira"]})
     assert resp.status_code == 200
-    body = resp.json()
+    body = resp.json()["offres"]
     assert [m["offer"]["id"] for m in body] == ["1", "2"]
     assert body[0]["score"] > body[1]["score"]
+    assert resp.json()["liens"]
 
 
 def test_search_reports_bad_adzuna_keys(client, monkeypatch):

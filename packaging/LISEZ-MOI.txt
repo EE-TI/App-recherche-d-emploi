@@ -1,0 +1,41 @@
+RECHERCHE D'EMPLOI - VERSION PORTABLE
+=====================================
+
+Rien à installer. Tout reste dans ce dossier : vous pouvez le copier sur une clé USB.
+
+1. DÉMARRER
+   - Décompressez le fichier ZIP (clic droit > Extraire tout).
+   - Ouvrez le dossier RechercheEmploi, puis double-cliquez sur RechercheEmploi.exe.
+   - Windows peut afficher « Windows a protégé votre ordinateur » : cliquez sur
+     « Informations complémentaires », puis « Exécuter quand même ».
+     Sur un ordinateur de travail géré par un service informatique, le programme
+     peut être bloqué : utilisez alors un ordinateur personnel.
+
+2. UTILISER
+   - Déposez votre CV (PDF, Word ou texte). L'application en tire vos titres de
+     poste, vos compétences, votre région et vos années d'expérience.
+     Pas de CV ? Cliquez sur « Remplir mes critères à la main ».
+   - Ajustez vos critères, puis « Chercher des offres ».
+   - Les liens ouvrent votre recherche sur Guichet-Emplois, Indeed et LinkedIn.
+   - Gardez les offres intéressantes dans « Mes offres » et suivez chaque
+     candidature : à postuler, postulé, entrevue, offre reçue, refus.
+   - « Exporter vers Excel » crée un tableau de vos candidatures.
+
+3. ALLER PLUS LOIN (FACULTATIF)
+   Onglet Paramètres :
+   - Clé Adzuna (gratuite, sur developer.adzuna.com) : les offres s'affichent
+     directement dans l'application, classées selon votre profil.
+   - Clé Claude (payante à l'usage, quelques sous par CV, sur console.anthropic.com) :
+     analyse plus fine du CV, lecture des photos et PDF numérisés, et lettres
+     de présentation rédigées pour chaque offre.
+   Les clés sont gardées dans le coffre-fort de Windows, jamais dans un fichier.
+
+4. VOS DONNÉES
+   - Votre CV n'est jamais conservé. Le profil tiré du CV, vos critères et vos
+     offres sont dans le sous-dossier « donnees ».
+   - Sans clé Claude, rien ne quitte l'ordinateur sauf vos critères de recherche
+     (vers Adzuna, si vous avez ajouté sa clé).
+   - Avec une clé Claude, le texte du CV est envoyé à Claude (Anthropic, États-Unis)
+     le temps de l'analyse. Votre nom et vos coordonnées ne sont pas gardés.
+   - Paramètres > Sauvegarde : pour copier vos données vers un autre ordinateur.
+   - Pour tout effacer : supprimez le dossier RechercheEmploi.

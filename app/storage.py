@@ -6,6 +6,7 @@ En ligne, chaque compte a ses propres données, séparées par user_id.
 
 import json
 import sqlite3
+import threading
 from datetime import date, datetime, timezone
 from enum import Enum
 
@@ -51,11 +52,28 @@ CREATE TABLE IF NOT EXISTS user_favorites (
     score INTEGER,
     status TEXT NOT NULL DEFAULT 'a_postuler',
     note TEXT NOT NULL DEFAULT '',
+    letter TEXT NOT NULL DEFAULT '',
     added_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     PRIMARY KEY (user_id, source, offer_id)
 );
 """
+
+_ready: set[str] = set()
+_lock = threading.Lock()
+
+
+def _prepare(conn: sqlite3.Connection, path: str) -> None:
+    """Crée ou met à niveau la base une seule fois par processus."""
+    with _lock:
+        if path in _ready:
+            return
+        conn.execute("PRAGMA journal_mode = WAL")
+        conn.executescript(SCHEMA)
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(user_favorites)")}
+        if "letter" not in columns:
+            conn.execute("ALTER TABLE user_favorites ADD COLUMN letter TEXT NOT NULL DEFAULT ''")
+        _ready.add(path)
 
 
 def _now() -> str:
@@ -63,9 +81,11 @@ def _now() -> str:
 
 
 def connect() -> sqlite3.Connection:
-    conn = sqlite3.connect(settings.data_dir() / "donnees.db")
+    path = str(settings.data_dir() / "donnees.db")
+    conn = sqlite3.connect(path, timeout=10)
     conn.row_factory = sqlite3.Row
-    conn.executescript(SCHEMA)
+    conn.execute("PRAGMA foreign_keys = ON")
+    _prepare(conn, path)
     return conn
 
 
@@ -184,6 +204,7 @@ def _favorite(row: sqlite3.Row) -> dict:
         "score": row["score"],
         "status": row["status"],
         "note": row["note"],
+        "letter": row["letter"],
         "added_at": row["added_at"],
         "updated_at": row["updated_at"],
     }
@@ -219,7 +240,8 @@ def list_favorites(user: str = LOCAL) -> list[dict]:
 
 
 def update_favorite(
-    source: str, offer_id: str, status: Status | None, note: str | None, user: str = LOCAL
+    source: str, offer_id: str, status: Status | None, note: str | None, user: str = LOCAL,
+    letter: str | None = None,
 ) -> dict | None:
     where = "WHERE user_id = ? AND source = ? AND offer_id = ?"
     with connect() as conn:
@@ -229,6 +251,9 @@ def update_favorite(
         if note is not None:
             conn.execute(f"UPDATE user_favorites SET note = ?, updated_at = ? {where}",
                          (note, _now(), user, source, offer_id))
+        if letter is not None:
+            conn.execute(f"UPDATE user_favorites SET letter = ?, updated_at = ? {where}",
+                         (letter, _now(), user, source, offer_id))
     return get_favorite(source, offer_id, user)
 
 
@@ -239,3 +264,37 @@ def remove_favorite(source: str, offer_id: str, user: str = LOCAL) -> bool:
             (user, source, offer_id),
         )
     return cur.rowcount > 0
+
+
+# --- Sauvegarde et restauration (changer d'ordinateur) -------------------------
+
+def export_all(user: str = LOCAL) -> dict:
+    profile, criteria = load_profile(user), load_criteria(user)
+    return {
+        "format": "recherche-emploi/1",
+        "exported_at": _now(),
+        "profile": profile.model_dump() if profile else None,
+        "criteria": criteria.model_dump() if criteria else None,
+        "favorites": list_favorites(user),
+    }
+
+
+def import_all(data: dict, user: str = LOCAL) -> int:
+    """Restaure une sauvegarde. Les offres déjà présentes sont mises à jour. Renvoie le nombre d'offres."""
+    if data.get("format") != "recherche-emploi/1":
+        raise ValueError("Ce fichier n'est pas une sauvegarde de l'application.")
+    profile = Profile.model_validate(data["profile"]) if data.get("profile") else None
+    criteria = Criteria.model_validate(data["criteria"]) if data.get("criteria") else None
+    favorites = [
+        (JobOffer.model_validate(f["offer"]), f.get("score"), Status(f.get("status", "a_postuler")),
+         str(f.get("note", ""))[:5000], str(f.get("letter", ""))[:20000])
+        for f in data.get("favorites", [])
+    ]
+    if profile:
+        save_profile(profile, user)
+    if criteria:
+        save_criteria(criteria, user)
+    for offer, score, status, note, letter in favorites:
+        add_favorite(offer, score, user)
+        update_favorite(offer.source, offer.id, status, note, user, letter=letter)
+    return len(favorites)

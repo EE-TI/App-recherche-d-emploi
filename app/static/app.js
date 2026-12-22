@@ -17,6 +17,7 @@ const STATUSES = {
 
 let savedKeys = new Set();
 let hosted = false;
+let hasClaude = false;
 
 async function api(path, options = {}) {
   const init = { ...options };
@@ -59,19 +60,21 @@ for (const btn of document.querySelectorAll(".tabs button")) {
 
 async function refreshWarning() {
   const { claude, adzuna } = await api("/api/status");
-  const missing = [!claude && "la clé Claude", !adzuna && "les clés Adzuna"].filter(Boolean);
+  hasClaude = claude;
   const warning = $("config-warning");
   warning.replaceChildren();
-  warning.hidden = !missing.length;
-  if (missing.length && hosted) {
-    warning.append("Le service n'est pas encore configuré. Prévenez son administrateur.");
-  } else if (missing.length) {
-    const link = el("a", { href: "#", textContent: "onglet Paramètres" });
+  warning.hidden = hosted || (claude && adzuna);
+  if (!warning.hidden) {
+    const link = el("a", { href: "#", textContent: "Paramètres" });
     link.addEventListener("click", (e) => {
       e.preventDefault();
       showTab("settings");
     });
-    warning.append(`Il manque ${missing.join(" et ")}. Ajoutez-les dans l'`, link, ".");
+    const extras = [
+      !adzuna && "une clé Adzuna (gratuite) affiche les offres directement ici",
+      !claude && "une clé Claude affine l'analyse du CV et rédige des lettres de présentation",
+    ].filter(Boolean);
+    warning.append(`L'application fonctionne sans clé. Pour aller plus loin : ${extras.join(" ; ")}. Voir `, link, ".");
   }
   return { claude, adzuna };
 }
@@ -126,23 +129,44 @@ $("cv-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   $("cv-status").textContent = "Analyse du CV en cours…";
   try {
-    const { profile, criteria } = await api("/api/cv", { method: "POST", body: new FormData(e.target) });
+    const { profile, criteria, methode, avertissement } = await api("/api/cv", { method: "POST", body: new FormData(e.target) });
     fillCriteria(criteria);
     showProfile(profile);
-    $("cv-status").textContent = "Profil extrait et mémorisé. Vérifiez et ajustez vos critères.";
+    const how = methode === "claude" ? "par Claude" : "sur votre ordinateur";
+    $("cv-status").textContent = [avertissement, `Profil extrait ${how} et mémorisé. Vérifiez et ajustez vos critères.`].filter(Boolean).join(" ");
   } catch (err) {
     $("cv-status").textContent = `Erreur : ${err.message}`;
   }
 });
 
+$("start-without-cv").addEventListener("click", (e) => {
+  e.preventDefault();
+  $("criteria-section").hidden = false;
+  $("criteria-form").titles.focus();
+});
+
+const safeUrl = (u) => (/^https?:\/\//i.test(u) ? u : "#");
+
 /* ---------- Recherche ---------- */
 
-function renderResults(matches) {
+function renderLinks(links) {
+  const list = $("links");
+  list.replaceChildren();
+  for (const l of links) {
+    list.append(el("li", {}, el("a", { href: safeUrl(l.url), target: "_blank", rel: "noopener noreferrer", textContent: `${l.title} sur ${l.site}` })));
+  }
+}
+
+function renderResults({ offres: matches, liens, adzuna }) {
   const list = $("results");
   list.replaceChildren();
-  if (!matches.length) {
+  const note = $("results-note");
+  note.hidden = adzuna;
+  note.textContent = "Ajoutez une clé Adzuna gratuite (onglet Paramètres) pour voir ici les offres classées selon votre profil.";
+  if (adzuna && !matches.length) {
     list.append(el("p", { textContent: "Aucune offre ne correspond. Essayez d'élargir vos critères." }));
   }
+  renderLinks(liens);
   for (const m of matches) {
     const keep = el("button", { type: "button", className: "secondary small" });
     const setKept = (kept) => {
@@ -161,7 +185,7 @@ function renderResults(matches) {
         "li",
         {},
         el("span", { className: "score", textContent: `${m.score} %` }),
-        el("a", { href: m.offer.url, target: "_blank", rel: "noopener", textContent: m.offer.title }),
+        el("a", { href: safeUrl(m.offer.url), target: "_blank", rel: "noopener noreferrer", textContent: m.offer.title }),
         el("p", { textContent: [m.offer.company, m.offer.location].filter(Boolean).join(" · ") }),
         el("p", { className: "hint", textContent: m.reasons.join(" · ") }),
         m.missing_skills.length
@@ -178,9 +202,9 @@ $("criteria-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   $("search-status").textContent = "Recherche en cours…";
   try {
-    const matches = await api("/api/search", { method: "POST", json: readCriteria() });
+    const result = await api("/api/search", { method: "POST", json: readCriteria() });
     $("search-status").textContent = "";
-    renderResults(matches);
+    renderResults(result);
   } catch (err) {
     $("search-status").textContent = `Erreur : ${err.message}`;
   }
@@ -215,19 +239,75 @@ async function loadSaved() {
       await api(path, { method: "DELETE" });
       loadSaved();
     });
+    const letter = el("textarea", { rows: 12, value: f.letter || "", className: "letter", hidden: !f.letter, ariaLabel: "Lettre de présentation" });
+    letter.addEventListener("change", () => api(path, { method: "PATCH", json: { letter: letter.value } }));
+    const copy = el("button", { type: "button", className: "secondary small", textContent: "Copier la lettre", hidden: !f.letter });
+    copy.addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(letter.value);
+        copy.textContent = "Copiée ✓";
+      } catch {
+        letter.select();
+      }
+    });
+    const write = el("button", {
+      type: "button", className: "secondary small", hidden: !hasClaude,
+      textContent: f.letter ? "Rédiger une nouvelle lettre" : "Rédiger une lettre de présentation",
+    });
+    write.addEventListener("click", async () => {
+      if (letter.value && !confirm("Remplacer la lettre actuelle ?")) return;
+      write.disabled = true;
+      write.textContent = "Rédaction en cours…";
+      try {
+        const updated = await api(`${path}/lettre`, { method: "POST" });
+        letter.value = updated.letter;
+        letter.hidden = false;
+        copy.hidden = false;
+        write.textContent = "Rédiger une nouvelle lettre";
+      } catch (err) {
+        write.textContent = "Rédiger une lettre de présentation";
+        $("saved-status").textContent = `Erreur : ${err.message}`;
+      }
+      write.disabled = false;
+    });
     list.append(
       el(
         "li",
         { className: "saved-item" },
         f.score !== null ? el("span", { className: "score", textContent: `${f.score} %` }) : null,
-        el("a", { href: f.offer.url, target: "_blank", rel: "noopener", textContent: f.offer.title }),
+        el("a", { href: safeUrl(f.offer.url), target: "_blank", rel: "noopener noreferrer", textContent: f.offer.title }),
         el("p", { textContent: [f.offer.company, f.offer.location].filter(Boolean).join(" · ") }),
-        el("div", { className: "row" }, select, remove),
+        el("div", { className: "row" }, select, write, copy, remove),
         note,
+        letter,
       ),
     );
   }
 }
+
+$("show-manual").addEventListener("click", () => {
+  $("manual-form").hidden = !$("manual-form").hidden;
+});
+
+$("manual-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = e.target;
+  try {
+    await api("/api/favorites/manuel", {
+      method: "POST",
+      json: {
+        title: f.title.value, company: f.company.value || null, location: f.location.value || null,
+        url: f.url.value, description: f.description.value,
+      },
+    });
+    f.reset();
+    f.hidden = true;
+    $("saved-status").textContent = "Offre ajoutée.";
+    loadSaved();
+  } catch (err) {
+    $("saved-status").textContent = `Erreur : ${err.message}`;
+  }
+});
 
 /* ---------- Paramètres ---------- */
 
@@ -264,6 +344,21 @@ $("forget-profile").addEventListener("click", async () => {
   $("criteria-form").reset();
   $("criteria-section").hidden = true;
   $("settings-status").textContent = "Profil effacé.";
+});
+
+$("restore-file").addEventListener("change", async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const body = new FormData();
+  body.append("file", file);
+  try {
+    const { offres } = await api("/api/sauvegarde", { method: "POST", body });
+    $("backup-status").textContent = `Sauvegarde restaurée : profil, critères et ${offres} offre(s).`;
+    await Promise.all([loadProfile(), loadSaved()]);
+  } catch (err) {
+    $("backup-status").textContent = `Erreur : ${err.message}`;
+  }
+  e.target.value = "";
 });
 
 /* ---------- Compte (version en ligne) ---------- */
@@ -340,8 +435,9 @@ async function start() {
   }
   $("login-area").hidden = true;
   $("app-area").hidden = false;
-  const [{ claude, adzuna }] = await Promise.all([refreshWarning(), loadProfile(), loadSaved()]);
-  if (!hosted && !claude && !adzuna) showTab("settings");
+  await refreshWarning();
+  await Promise.all([loadProfile(), loadSaved()]);
+
 }
 
 start();

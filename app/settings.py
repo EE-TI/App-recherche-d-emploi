@@ -62,11 +62,23 @@ def status() -> dict[str, bool]:
     return {name: bool(get(name)) for name in KEYS}
 
 
+def portable_dir() -> Path | None:
+    """Version portable : un dossier « donnees » à côté du programme garde tout sur place
+    (clé USB, dossier partagé). Sinon, les données vont dans le profil de l'utilisateur."""
+    if not getattr(sys, "frozen", False):
+        return None
+    folder = Path(sys.executable).resolve().parent / "donnees"
+    return folder if folder.is_dir() else None
+
+
 def data_dir() -> Path:
     """Dossier où sont gardés le profil et le suivi des offres."""
     override = os.environ.get("RECHERCHE_EMPLOI_DATA")
+    portable = portable_dir()
     if override:
         path = Path(override)
+    elif portable:
+        path = portable
     elif sys.platform == "win32":
         path = Path(os.environ.get("APPDATA", Path.home())) / "RechercheEmploi"
     elif sys.platform == "darwin":

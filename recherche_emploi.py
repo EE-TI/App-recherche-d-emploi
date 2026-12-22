@@ -53,7 +53,7 @@ def start_server(port: int) -> uvicorn.Server:
 
 def self_check(port: int) -> None:
     """Vérification après construction : les pages principales répondent."""
-    for path in ("/", "/static/app.js", "/static/style.css", "/api/status", "/api/settings"):
+    for path in ("/", "/static/app.js", "/static/style.css", "/api/status", "/api/settings", "/api/favorites"):
         with urllib.request.urlopen(f"http://127.0.0.1:{port}{path}", timeout=5) as r:
             if r.status != 200:
                 raise RuntimeError(f"{path} : {r.status}")
@@ -72,6 +72,9 @@ def main() -> None:
     try:
         import webview
 
+        # Exportation Excel et sauvegardes ; liens des offres dans le navigateur habituel.
+        webview.settings["ALLOW_DOWNLOADS"] = True
+        webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True
         webview.create_window(TITLE, url, width=1000, height=800, min_size=(640, 480))
         webview.start()
     except Exception:  # pas de fenêtre possible : navigateur par défaut

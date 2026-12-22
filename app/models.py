@@ -2,7 +2,7 @@
 
 from enum import Enum
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class WorkMode(str, Enum):
@@ -56,18 +56,27 @@ class Criteria(BaseModel):
 
 
 class JobOffer(BaseModel):
-    source: str
-    id: str
-    title: str
-    company: str | None = None
-    location: str | None = None
-    description: str = ""
-    url: str
+    source: str = Field(max_length=40)
+    id: str = Field(max_length=200)
+    title: str = Field(max_length=300)
+    company: str | None = Field(None, max_length=300)
+    location: str | None = Field(None, max_length=300)
+    description: str = Field("", max_length=20000)
+    url: str = Field(max_length=2000)
     salary_min: int | None = None
     salary_max: int | None = None
     schedule: Schedule | None = None
     work_mode: WorkMode | None = None
     posted_at: str | None = None
+
+
+    @field_validator("url")
+    @classmethod
+    def _web_link_only(cls, url: str) -> str:
+        """Refuse javascript:, data:, file: et autres liens dangereux dans la page."""
+        if not url.lower().startswith(("https://", "http://")):
+            raise ValueError("Le lien de l'offre doit commencer par http:// ou https://")
+        return url
 
 
 class Match(BaseModel):

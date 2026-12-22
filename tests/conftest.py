@@ -27,6 +27,7 @@ def isolated(tmp_path, monkeypatch):
     for name in ("ANTHROPIC_API_KEY", "ADZUNA_APP_ID", "ADZUNA_APP_KEY"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("RECHERCHE_EMPLOI_DATA", str(tmp_path))
+    monkeypatch.setenv("RECHERCHE_EMPLOI_HOTES", "testserver")
     backend = MemoryKeyring()
     previous = keyring.get_keyring()
     keyring.set_keyring(backend)

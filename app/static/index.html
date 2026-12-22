@@ -47,19 +47,21 @@
       <button type="button" role="tab" data-tab="settings" aria-selected="false" id="settings-tab-label">Paramètres</button>
     </nav>
 
-    <p id="config-warning" class="warning" hidden></p>
+    <p id="config-warning" class="info" hidden></p>
 
     <!-- Recherche -->
     <div id="tab-search" class="tab">
       <section>
         <h2>1. Votre CV</h2>
         <p id="profile-summary" class="hint" hidden></p>
-        <p class="hint">PDF, Word (.docx), texte ou photo. Le fichier n'est pas conservé, seul le profil extrait l'est.</p>
+        <p class="hint">PDF, Word (.docx) ou texte. Avec une clé Claude, aussi les photos et les PDF numérisés.
+          Le fichier n'est pas conservé, seul le profil extrait l'est.</p>
         <form id="cv-form">
           <input type="file" name="file" accept=".pdf,.docx,.txt,.md,.png,.jpg,.jpeg,.webp" required>
           <button type="submit">Analyser le CV</button>
         </form>
         <p id="cv-status" class="status" role="status"></p>
+        <p class="hint">Pas de CV sous la main ? <a href="#" id="start-without-cv">Remplir mes critères à la main</a></p>
       </section>
 
       <section id="criteria-section" hidden>
@@ -90,7 +92,12 @@
 
       <section id="results-section" hidden>
         <h2>3. Offres correspondantes</h2>
+        <p id="results-note" class="hint" hidden></p>
         <ol id="results"></ol>
+        <h3>Chercher aussi sur les sites d'emploi</h3>
+        <p class="hint">Ces liens ouvrent la recherche dans votre navigateur. Si une offre vous intéresse,
+          ajoutez-la dans « Mes offres » pour suivre votre candidature.</p>
+        <ul id="links" class="links"></ul>
       </section>
     </div>
 
@@ -98,6 +105,19 @@
     <div id="tab-saved" class="tab" hidden>
       <h2>Mes offres</h2>
       <p class="hint" id="saved-hint">Les offres gardées et l'avancement de vos candidatures, enregistrés sur cet ordinateur.</p>
+      <div class="row">
+        <a class="button secondary small" href="/api/export.csv" download>Exporter vers Excel</a>
+        <button type="button" id="show-manual" class="secondary small">Ajouter une offre trouvée ailleurs</button>
+      </div>
+      <form id="manual-form" hidden>
+        <label>Poste<input name="title" required maxlength="300"></label>
+        <label>Employeur<input name="company" maxlength="300"></label>
+        <label>Lieu<input name="location" maxlength="300"></label>
+        <label>Lien de l'offre<input name="url" type="url" required placeholder="https://..." maxlength="2000"></label>
+        <label>Description (facultatif, utile pour la lettre de présentation)<textarea name="description" rows="3" maxlength="20000"></textarea></label>
+        <button type="submit">Ajouter</button>
+      </form>
+      <p id="saved-status" class="status" role="status"></p>
       <ul id="saved"></ul>
     </div>
 
@@ -111,6 +131,13 @@
 
       <div id="keys-area">
       <h2>Paramètres</h2>
+      <p>Les clés sont <strong>facultatives</strong>. Sans clé, l'application analyse votre CV sur votre ordinateur
+        et prépare vos recherches sur Guichet-Emplois, Indeed et LinkedIn.</p>
+      <ul class="hint">
+        <li><strong>Adzuna</strong> (gratuit) : affiche les offres directement ici, classées selon votre profil.</li>
+        <li><strong>Claude</strong> (payant à l'usage, quelques sous par CV) : analyse plus fine du CV, lecture des
+          photos et PDF numérisés, lettres de présentation.</li>
+      </ul>
       <p class="hint">Les clés sont rangées dans le coffre d'identifiants de votre ordinateur. Laissez un champ vide pour garder la clé actuelle.</p>
       <form id="settings-form">
         <label>Clé Claude <span class="badge" data-key="ANTHROPIC_API_KEY"></span>
@@ -132,6 +159,16 @@
       <h2>Mes données</h2>
       <p class="hint">Effacer le profil tiré de votre CV et vos critères. Les offres suivies sont conservées.</p>
       <button type="button" id="forget-profile" class="secondary">Effacer mon profil</button>
+
+      <h2>Sauvegarde</h2>
+      <p class="hint">Pour changer d'ordinateur ou garder une copie : enregistrez vos données dans un fichier,
+        puis restaurez-les sur l'autre ordinateur. Les clés ne sont pas incluses.</p>
+      <div class="row">
+        <a class="button secondary small" href="/api/sauvegarde" download>Enregistrer une sauvegarde</a>
+        <label class="button secondary small file-button">Restaurer une sauvegarde
+          <input type="file" id="restore-file" accept=".json,application/json" hidden></label>
+      </div>
+      <p id="backup-status" class="status" role="status"></p>
 
       <div id="delete-area" hidden>
         <p class="hint">Supprimer définitivement votre compte, votre profil, vos critères et vos offres suivies.</p>

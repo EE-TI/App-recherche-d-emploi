@@ -3,6 +3,8 @@
 Documentation : https://developer.adzuna.com/
 """
 
+import asyncio
+
 import httpx
 
 from .. import settings
@@ -54,12 +56,21 @@ def to_offer(item: dict) -> JobOffer:
     )
 
 
+async def _one(criteria: Criteria, title: str, client: httpx.AsyncClient) -> list[dict]:
+    resp = await client.get(API_URL.format(page=1), params=build_params(criteria, title))
+    resp.raise_for_status()
+    return resp.json().get("results", [])
+
+
 async def search(criteria: Criteria, client: httpx.AsyncClient) -> list[JobOffer]:
+    """Une requête par titre visé (4 au plus), lancées en même temps."""
+    batches = await asyncio.gather(*(_one(criteria, t, client) for t in criteria.titles[:4]))
     offers: dict[str, JobOffer] = {}
-    for title in criteria.titles[:4]:
-        resp = await client.get(API_URL.format(page=1), params=build_params(criteria, title))
-        resp.raise_for_status()
-        for item in resp.json().get("results", []):
-            offer = to_offer(item)
+    for items in batches:
+        for item in items:
+            try:
+                offer = to_offer(item)
+            except (KeyError, ValueError):
+                continue  # offre incomplète ou lien invalide : ignorée
             offers.setdefault(offer.id, offer)
     return list(offers.values())
