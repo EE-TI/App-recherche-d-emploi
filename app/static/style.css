@@ -61,3 +61,17 @@ ul.links { padding-left: 1.2rem; }
 ul.links li { margin: 0.25rem 0; }
 #manual-form { border: 1px solid #ddd; border-radius: 8px; padding: 0.8rem; margin: 0.5rem 0; }
 textarea.letter { font-family: inherit; font-size: 0.95rem; }
+
+/* v4.1 */
+.log { max-height: 16rem; overflow: auto; font-size: 0.8rem; white-space: pre-wrap; background: rgba(127,127,127,0.08); padding: 0.6rem; border-radius: 6px; }
+.adapt { border: 1px solid var(--border); border-radius: 8px; padding: 0.8rem; margin: 0.5rem 0; }
+.adapt h4 { margin: 0.8rem 0 0.3rem; }
+.adapt ul { margin: 0.2rem 0; padding-left: 1.2rem; }
+.ok-list li::marker { content: "✓ "; color: #1a7f37; }
+.missing-list li::marker { content: "✗ "; color: #b3261e; }
+.diff { font-family: ui-monospace, monospace; font-size: 0.8rem; max-height: 20rem; overflow: auto; white-space: pre-wrap; }
+.diff .ajout { background: rgba(26,127,55,0.15); }
+.diff .retrait { background: rgba(179,38,30,0.15); text-decoration: line-through; }
+.warning-list { color: #b3261e; }
+code { font-size: 0.85em; }
+textarea.cv { font-family: inherit; font-size: 0.9rem; }

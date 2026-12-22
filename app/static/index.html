@@ -54,10 +54,14 @@
       <section>
         <h2>1. Votre CV</h2>
         <p id="profile-summary" class="hint" hidden></p>
-        <p class="hint">PDF, Word (.docx) ou texte. Avec une clé Claude, aussi les photos et les PDF numérisés.
-          Le fichier n'est pas conservé, seul le profil extrait l'est.</p>
+        <p class="hint">PDF, Word (.docx) ou texte. Avec Claude, aussi les photos et les PDF numérisés.
+          Le fichier n'est pas conservé ; seul le profil extrait l'est (sans vos coordonnées).
+          <span id="engine-line"></span></p>
         <form id="cv-form">
           <input type="file" name="file" accept=".pdf,.docx,.txt,.md,.png,.jpg,.jpeg,.webp" required>
+          <label class="consent" id="keep-cv-label"><input type="checkbox" name="garder" value="true">
+            Garder aussi le texte de mon CV sur cet ordinateur, pour l'adapter aux offres plus tard
+            (vous pourrez l'effacer dans Paramètres).</label>
           <button type="submit">Analyser le CV</button>
         </form>
         <p id="cv-status" class="status" role="status"></p>
@@ -110,12 +114,29 @@
         <button type="button" id="show-manual" class="secondary small">Ajouter une offre trouvée ailleurs</button>
       </div>
       <form id="manual-form" hidden>
+        <p class="hint">Collez l'adresse de l'offre : l'application remplit la fiche. Si le site bloque la lecture
+          (Indeed, LinkedIn…), collez le texte de l'annonce dans Description. Vérifiez toujours avant d'ajouter.</p>
+        <label>Adresse de l'offre<input name="url" type="url" required placeholder="https://..." maxlength="2000"></label>
+        <div class="row"><button type="button" id="read-url" class="secondary small">Lire l'offre à cette adresse</button></div>
+        <label>Description (texte de l'annonce)<textarea name="description" rows="5" maxlength="20000"></textarea></label>
+        <div class="row"><button type="button" id="read-text" class="secondary small">Remplir à partir du texte</button></div>
+        <p id="manual-status" class="status" role="status"></p>
         <label>Poste<input name="title" required maxlength="300"></label>
         <label>Employeur<input name="company" maxlength="300"></label>
         <label>Lieu<input name="location" maxlength="300"></label>
-        <label>Lien de l'offre<input name="url" type="url" required placeholder="https://..." maxlength="2000"></label>
-        <label>Description (facultatif, utile pour la lettre de présentation)<textarea name="description" rows="3" maxlength="20000"></textarea></label>
-        <button type="submit">Ajouter</button>
+        <div class="row">
+          <label>Salaire min. ($/an)<input name="salary_min" type="number" min="0" step="1000"></label>
+          <label>Salaire max. ($/an)<input name="salary_max" type="number" min="0" step="1000"></label>
+        </div>
+        <div class="row">
+          <label>Horaire<select name="schedule"><option value="">Non précisé</option>
+            <option value="temps_plein">Temps plein</option><option value="temps_partiel">Temps partiel</option>
+            <option value="contractuel">Contractuel</option></select></label>
+          <label>Mode<select name="work_mode"><option value="">Non précisé</option>
+            <option value="presentiel">Présentiel</option><option value="hybride">Hybride</option>
+            <option value="teletravail">Télétravail</option></select></label>
+        </div>
+        <button type="submit">Ajouter à mes offres</button>
       </form>
       <p id="saved-status" class="status" role="status"></p>
       <ul id="saved"></ul>
@@ -130,13 +151,41 @@
       </div>
 
       <div id="keys-area">
-      <h2>Paramètres</h2>
-      <p>Les clés sont <strong>facultatives</strong>. Sans clé, l'application analyse votre CV sur votre ordinateur
-        et prépare vos recherches sur Guichet-Emplois, Indeed et LinkedIn.</p>
+      <h2>Ce qui quitte votre ordinateur</h2>
+      <ul class="hint">
+        <li>Par défaut, <strong>rien de votre CV ni de votre profil</strong> : tout est analysé et gardé sur cet ordinateur.</li>
+        <li>Recherche : avec une clé Adzuna, les titres, la région et les compétences cherchés sont envoyés à Adzuna.
+          Les liens Guichet-Emplois, Indeed et LinkedIn transmettent le titre et la région au site, quand vous cliquez.</li>
+        <li>Lire une offre par son adresse : seule la page de l'offre est consultée ; rien de vous n'est envoyé.</li>
+        <li>Claude : seulement si vous le choisissez ci-dessous et cochez votre accord.</li>
+      </ul>
+
+      <h2>Intelligence artificielle</h2>
+      <p class="hint" id="engine-status"></p>
+      <form id="engine-form">
+        <label class="consent"><input type="radio" name="moteur" value="aucune">
+          <strong>Sans IA</strong> (gratuit, recommandé pour commencer). Analyse du CV, lettres à compléter et CV
+          adapté sont faits par des règles sur cet ordinateur. Rien n'est envoyé.</label>
+        <label class="consent"><input type="radio" name="moteur" value="locale">
+          <strong>IA locale</strong> (gratuit). Une IA tourne sur cet ordinateur avec Ollama : meilleurs textes,
+          rien n'est envoyé. Il faut installer Ollama (ollama.com, sans droits d'administrateur), puis un modèle,
+          par exemple <code>ollama pull qwen2.5:7b</code> (8 Go de mémoire ou plus) ou <code>ollama pull llama3.2:3b</code>
+          (ordinateur modeste). Plus lent qu'une IA en ligne.</label>
+        <label id="model-label" hidden>Modèle<select name="modele"></select></label>
+        <label class="consent"><input type="radio" name="moteur" value="claude">
+          <strong>Claude</strong> (payant, avec votre propre clé ci-dessous). Les textes les plus soignés.</label>
+        <label class="consent" id="claude-consent" hidden><input type="checkbox" name="consentement">
+          J'accepte que le texte de mon CV (avec mes coordonnées) et des offres soit envoyé à Anthropic, aux
+          États-Unis, chaque fois que j'utilise l'analyse du CV, la lettre ou le CV adapté.</label>
+        <button type="submit">Enregistrer ce choix</button>
+      </form>
+      <p id="engine-form-status" class="status" role="status"></p>
+
+      <h2>Clés (facultatives)</h2>
       <ul class="hint">
         <li><strong>Adzuna</strong> (gratuit) : affiche les offres directement ici, classées selon votre profil.</li>
-        <li><strong>Claude</strong> (payant à l'usage, quelques sous par CV) : analyse plus fine du CV, lecture des
-          photos et PDF numérisés, lettres de présentation.</li>
+        <li><strong>Claude</strong> (payant à l'usage, quelques sous par usage) : utilisée seulement si vous choisissez
+          Claude ci-dessus.</li>
       </ul>
       <p class="hint">Les clés sont rangées dans le coffre d'identifiants de votre ordinateur. Laissez un champ vide pour garder la clé actuelle.</p>
       <form id="settings-form">
@@ -157,18 +206,40 @@
       <p id="settings-status" class="status" role="status"></p>
 
       <h2>Mes données</h2>
-      <p class="hint">Effacer le profil tiré de votre CV et vos critères. Les offres suivies sont conservées.</p>
-      <button type="button" id="forget-profile" class="secondary">Effacer mon profil</button>
+      <p class="hint" id="cv-kept-line"></p>
+      <p class="hint">Effacer le profil tiré de votre CV, vos critères et le CV gardé. Les offres suivies sont conservées.</p>
+      <div class="row">
+        <button type="button" id="forget-profile" class="secondary">Effacer mon profil</button>
+        <button type="button" id="forget-cv" class="secondary" hidden>Effacer seulement le CV gardé</button>
+      </div>
 
       <h2>Sauvegarde</h2>
       <p class="hint">Pour changer d'ordinateur ou garder une copie : enregistrez vos données dans un fichier,
-        puis restaurez-les sur l'autre ordinateur. Les clés ne sont pas incluses.</p>
+        puis restaurez-les sur l'autre ordinateur. Les clés ne sont pas incluses. Le fichier contient vos données
+        personnelles (profil, offres, lettres, CV gardé) : rangez-le en lieu sûr.</p>
       <div class="row">
         <a class="button secondary small" href="/api/sauvegarde" download>Enregistrer une sauvegarde</a>
         <label class="button secondary small file-button">Restaurer une sauvegarde
           <input type="file" id="restore-file" accept=".json,application/json" hidden></label>
       </div>
       <p id="backup-status" class="status" role="status"></p>
+
+      <div id="journal-area">
+        <h2>Problème ?</h2>
+        <p class="hint">L'application tient un journal technique sur cet ordinateur (actions, erreurs, durées). Il ne
+          contient ni votre CV, ni vos coordonnées, ni vos clés. Le bouton ci-dessous prépare un courriel avec la fin
+          du journal et enregistre le journal complet dans vos Téléchargements ; vous le relisez et l'envoyez vous-même.</p>
+        <div class="row">
+          <button type="button" id="send-log">Transmettre Log</button>
+          <a class="button secondary small" href="/api/journal" download>Télécharger le journal</a>
+          <button type="button" id="clear-log" class="secondary small">Effacer le journal</button>
+        </div>
+        <div id="log-panel" hidden>
+          <p id="log-status" class="status" role="status"></p>
+          <pre id="log-preview" class="log"></pre>
+          <button type="button" id="copy-log" class="secondary small">Copier le journal</button>
+        </div>
+      </div>
 
       <div id="delete-area" hidden>
         <p class="hint">Supprimer définitivement votre compte, votre profil, vos critères et vos offres suivies.</p>

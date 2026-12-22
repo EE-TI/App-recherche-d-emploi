@@ -66,6 +66,19 @@ def self_check(port: int) -> None:
         with urllib.request.urlopen(f"http://127.0.0.1:{port}{path}", timeout=5) as r:
             if r.status != 200:
                 raise RuntimeError(f"{path} : {r.status}")
+    # Modules chargés à la demande : lecture d'offre (anyio) et document Word (gabarits python-docx).
+    import asyncio
+
+    from app import docx_export, offer_import
+
+    try:
+        asyncio.run(offer_import.fetch_page("http://127.0.0.1/"))
+        raise RuntimeError("Adresse privée acceptée")
+    except offer_import.OfferImportError as exc:
+        if "réseau privé" not in str(exc):
+            raise RuntimeError(f"Protection réseau : {exc}") from exc
+    if not docx_export.cv_document("PROFIL\n- essai").startswith(b"PK"):
+        raise RuntimeError("Document Word invalide")
 
 
 def main() -> None:

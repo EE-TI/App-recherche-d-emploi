@@ -75,7 +75,9 @@ def compare(cv_text: str, offer: JobOffer) -> dict:
 
 def advice(comparison: dict, offer: JobOffer, cv_text: str) -> list[str]:
     tips = []
-    covered = [c["exigence"] for c in comparison["exigences_couvertes"] if not c["exigence"].startswith("Langue")]
+    covered = [c["exigence"] for c in comparison["exigences_couvertes"]
+               if not c["exigence"].startswith("Langue") and not c["exigence"][0].isdigit()
+               and c["exigence"] not in DIPLOMAS]
     if covered:
         tips.append("Placez en tête de votre section Compétences : " + ", ".join(covered[:8]) + ".")
     title_words = [w for w in _norm(offer.title).split() if len(w) > 3]
@@ -99,7 +101,8 @@ def targeted_cv(cv_text: str, offer: JobOffer, comparison: dict, profile: Profil
     if comparison["annees_cv"]:
         lines.append(f"- Environ {comparison['annees_cv']:g} ans d'expérience professionnelle")
     skills = [c["exigence"] for c in comparison["exigences_couvertes"]
-              if not c["exigence"].startswith("Langue") and not c["exigence"][0].isdigit()]
+              if not c["exigence"].startswith("Langue") and not c["exigence"][0].isdigit()
+              and c["exigence"] not in DIPLOMAS]
     if skills:
         lines.append("- Compétences recherchées dans l'offre : " + ", ".join(skills))
     languages = [c["exigence"].split(" : ")[1] for c in comparison["exigences_couvertes"] if c["exigence"].startswith("Langue")]

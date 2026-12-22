@@ -1,7 +1,7 @@
 RECHERCHE D'EMPLOI - VERSION PORTABLE
 =====================================
 
-Rien à installer. Tout reste dans ce dossier : vous pouvez le copier sur une clé USB.
+Gratuit. Rien à installer. Tout reste dans ce dossier : vous pouvez le copier sur une clé USB.
 
 1. DÉMARRER
    - Décompressez le fichier ZIP (clic droit > Extraire tout).
@@ -11,31 +11,54 @@ Rien à installer. Tout reste dans ce dossier : vous pouvez le copier sur une cl
      Sur un ordinateur de travail géré par un service informatique, le programme
      peut être bloqué : utilisez alors un ordinateur personnel.
 
-2. UTILISER
+2. CHERCHER
    - Déposez votre CV (PDF, Word ou texte). L'application en tire vos titres de
      poste, vos compétences, votre région et vos années d'expérience.
+     Cochez « Garder aussi le texte de mon CV » si vous voulez l'adapter aux offres.
      Pas de CV ? Cliquez sur « Remplir mes critères à la main ».
    - Ajustez vos critères, puis « Chercher des offres ».
    - Les liens ouvrent votre recherche sur Guichet-Emplois, Indeed et LinkedIn.
-   - Gardez les offres intéressantes dans « Mes offres » et suivez chaque
-     candidature : à postuler, postulé, entrevue, offre reçue, refus.
+
+3. SUIVRE VOS CANDIDATURES (onglet Mes offres)
+   - « Garder » une offre des résultats, ou « Ajouter une offre trouvée ailleurs » :
+     collez l'adresse de l'offre et cliquez « Lire l'offre à cette adresse ».
+     Indeed et LinkedIn bloquent la lecture : copiez alors le texte de l'annonce
+     dans Description et cliquez « Remplir à partir du texte ». Vérifiez, puis ajoutez.
+   - Statut de chaque candidature : à postuler, postulé, entrevue, offre reçue, refus.
+   - « Rédiger une lettre de présentation » : une lettre prête à compléter (les
+     passages entre crochets sont à écrire par vous).
+   - « Adapter mon CV à cette offre » : ce que l'offre demande et que votre CV
+     montre déjà, ce qui manque (rien n'est jamais inventé ni ajouté à votre place),
+     des conseils, et une version adaptée à copier ou télécharger en Word.
    - « Exporter vers Excel » crée un tableau de vos candidatures.
 
-3. ALLER PLUS LOIN (FACULTATIF)
-   Onglet Paramètres :
-   - Clé Adzuna (gratuite, sur developer.adzuna.com) : les offres s'affichent
-     directement dans l'application, classées selon votre profil.
-   - Clé Claude (payante à l'usage, quelques sous par CV, sur console.anthropic.com) :
-     analyse plus fine du CV, lecture des photos et PDF numérisés, et lettres
-     de présentation rédigées pour chaque offre.
+4. MIEUX ÉCRIRE AVEC UNE IA (FACULTATIF) - onglet Paramètres
+   - IA locale (gratuite, rien ne quitte l'ordinateur) : installez Ollama
+     (ollama.com, sans droits d'administrateur), puis dans une invite de commandes :
+         ollama pull qwen2.5:7b      (ordinateur avec 8 Go de mémoire ou plus)
+         ollama pull llama3.2:3b     (ordinateur plus modeste)
+     Puis Paramètres > Intelligence artificielle > « IA locale ».
+   - Claude (payant, votre propre clé sur console.anthropic.com) : choisissez
+     « Claude » et cochez l'accord d'envoi.
+   - Clé Adzuna (gratuite, developer.adzuna.com) : les offres s'affichent ici,
+     classées selon votre profil.
    Les clés sont gardées dans le coffre-fort de Windows, jamais dans un fichier.
 
-4. VOS DONNÉES
-   - Votre CV n'est jamais conservé. Le profil tiré du CV, vos critères et vos
-     offres sont dans le sous-dossier « donnees ».
-   - Sans clé Claude, rien ne quitte l'ordinateur sauf vos critères de recherche
-     (vers Adzuna, si vous avez ajouté sa clé).
-   - Avec une clé Claude, le texte du CV est envoyé à Claude (Anthropic, États-Unis)
-     le temps de l'analyse. Votre nom et vos coordonnées ne sont pas gardés.
+5. VOS DONNÉES
+   - Par défaut, votre CV et votre profil ne quittent jamais l'ordinateur.
+   - Le fichier du CV n'est jamais conservé ; son texte seulement si vous le demandez.
+   - Le profil (sans vos coordonnées), vos critères, vos offres, lettres et CV
+     adaptés sont dans le sous-dossier « donnees ».
+   - Recherches : avec la clé Adzuna, vos titres, région et compétences cherchés
+     sont envoyés à Adzuna ; les liens transmettent le titre et la région au site.
+   - Avec Claude choisi et accepté : le texte du CV et des offres est envoyé à
+     Anthropic (États-Unis) à chaque utilisation.
    - Paramètres > Sauvegarde : pour copier vos données vers un autre ordinateur.
+     Ce fichier contient vos données personnelles : rangez-le en lieu sûr.
    - Pour tout effacer : supprimez le dossier RechercheEmploi.
+
+6. UN PROBLÈME ?
+   Paramètres > « Transmettre Log ». Votre messagerie s'ouvre avec un courriel
+   prêt et le journal est enregistré dans vos Téléchargements : joignez-le et
+   envoyez. Le journal ne contient ni votre CV, ni vos coordonnées, ni vos clés.
+   Pas de messagerie ? « Copier le journal », puis collez-le dans Gmail ou Outlook.com.

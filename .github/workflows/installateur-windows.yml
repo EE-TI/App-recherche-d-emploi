@@ -27,6 +27,13 @@ jobs:
       - name: Tests
         run: python -m pytest -q
 
+      - name: Adresse de réception des journaux (variable du dépôt ADRESSE_SUPPORT, facultative)
+        shell: pwsh
+        env:
+          ADRESSE: ${{ vars.ADRESSE_SUPPORT }}
+        run: |
+          if ($env:ADRESSE) { Set-Content -NoNewline -Encoding utf8 app\support.txt $env:ADRESSE; "Adresse configurée." } else { "Aucune adresse : le courriel s'ouvrira sans destinataire." }
+
       - name: Construire l'application (PyInstaller)
         run: pyinstaller --noconfirm packaging/recherche_emploi.spec
 
@@ -42,7 +49,7 @@ jobs:
       - name: Construire la version portable (ZIP)
         shell: pwsh
         run: |
-          $version = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}".TrimStart("v") } else { "4.0.0" }
+          $version = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}".TrimStart("v") } else { "4.1.0" }
           New-Item -ItemType Directory -Force portable\RechercheEmploi | Out-Null
           Copy-Item -Recurse dist\RechercheEmploi\* portable\RechercheEmploi\
           New-Item -ItemType Directory -Force portable\RechercheEmploi\donnees | Out-Null
@@ -62,7 +69,7 @@ jobs:
       - name: Construire l'installateur (Inno Setup)
         shell: pwsh
         run: |
-          $version = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}".TrimStart("v") } else { "4.0.0" }
+          $version = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}".TrimStart("v") } else { "4.1.0" }
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$version" packaging\installateur.iss
 
       - uses: actions/upload-artifact@v4

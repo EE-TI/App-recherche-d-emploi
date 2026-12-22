@@ -17,7 +17,13 @@ const STATUSES = {
 
 let savedKeys = new Set();
 let hosted = false;
-let hasClaude = false;
+let engine = { ia: "aucune", ia_libelle: "sans IA" };
+let cvKept = false;
+const ENGINE_TEXT = {
+  aucune: "sans IA, sur votre ordinateur (rien n'est envoyé)",
+  locale: "IA locale, sur votre ordinateur (rien n'est envoyé)",
+  claude: "Claude (le texte est envoyé à Anthropic)",
+};
 
 async function api(path, options = {}) {
   const init = { ...options };
@@ -59,11 +65,14 @@ for (const btn of document.querySelectorAll(".tabs button")) {
 /* ---------- Avertissement de configuration ---------- */
 
 async function refreshWarning() {
-  const { claude, adzuna } = await api("/api/status");
-  hasClaude = claude;
+  const status = await api("/api/status");
+  const { adzuna } = status;
+  engine = { ia: status.ia || "aucune", ia_libelle: status.ia_libelle || "sans IA", ia_note: status.ia_note };
+  cvKept = !!status.cv_garde;
+  $("engine-line").textContent = `Analyse : ${ENGINE_TEXT[engine.ia]}.`;
   const warning = $("config-warning");
   warning.replaceChildren();
-  warning.hidden = hosted || (claude && adzuna);
+  warning.hidden = hosted || (adzuna && engine.ia !== "aucune" && !engine.ia_note);
   if (!warning.hidden) {
     const link = el("a", { href: "#", textContent: "Paramètres" });
     link.addEventListener("click", (e) => {
@@ -72,11 +81,13 @@ async function refreshWarning() {
     });
     const extras = [
       !adzuna && "une clé Adzuna (gratuite) affiche les offres directement ici",
-      !claude && "une clé Claude affine l'analyse du CV et rédige des lettres de présentation",
+      engine.ia === "aucune" && "une IA locale (gratuite) ou Claude (payant) améliore les lettres et le CV adapté",
     ].filter(Boolean);
-    warning.append(`L'application fonctionne sans clé. Pour aller plus loin : ${extras.join(" ; ")}. Voir `, link, ".");
+    const parts = [engine.ia_note, "Tout fonctionne gratuitement, sans clé."];
+    if (extras.length) parts.push(`Pour aller plus loin : ${extras.join(" ; ")}.`);
+    warning.append(parts.filter(Boolean).join(" ") + " Voir ", link, ".");
   }
-  return { claude, adzuna };
+  return status;
 }
 
 /* ---------- Profil et critères ---------- */
@@ -129,9 +140,10 @@ $("cv-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   $("cv-status").textContent = "Analyse du CV en cours…";
   try {
-    const { profile, criteria, methode, avertissement } = await api("/api/cv", { method: "POST", body: new FormData(e.target) });
+    const { profile, criteria, methode, avertissement, cv_garde } = await api("/api/cv", { method: "POST", body: new FormData(e.target) });
     fillCriteria(criteria);
     showProfile(profile);
+    cvKept = cv_garde;
     const how = methode === "claude" ? "par Claude" : "sur votre ordinateur";
     $("cv-status").textContent = [avertissement, `Profil extrait ${how} et mémorisé. Vérifiez et ajustez vos critères.`].filter(Boolean).join(" ");
   } catch (err) {
@@ -251,7 +263,7 @@ async function loadSaved() {
       }
     });
     const write = el("button", {
-      type: "button", className: "secondary small", hidden: !hasClaude,
+      type: "button", className: "secondary small",
       textContent: f.letter ? "Rédiger une nouvelle lettre" : "Rédiger une lettre de présentation",
     });
     write.addEventListener("click", async () => {
@@ -264,11 +276,21 @@ async function loadSaved() {
         letter.hidden = false;
         copy.hidden = false;
         write.textContent = "Rédiger une nouvelle lettre";
+        $("saved-status").textContent = [
+          updated.avertissement,
+          updated.methode === "aucune" ? "Lettre préparée à partir d'un modèle : complétez les passages entre crochets." : "Lettre rédigée : relisez-la avant de l'envoyer.",
+        ].filter(Boolean).join(" ");
       } catch (err) {
         write.textContent = "Rédiger une lettre de présentation";
         $("saved-status").textContent = `Erreur : ${err.message}`;
       }
       write.disabled = false;
+    });
+    const adaptPanel = el("div", { className: "adapt", hidden: true });
+    const adaptButton = el("button", { type: "button", className: "secondary small", textContent: f.adaptation ? "Voir mon CV adapté" : "Adapter mon CV à cette offre" });
+    adaptButton.addEventListener("click", () => {
+      adaptPanel.hidden = !adaptPanel.hidden;
+      if (!adaptPanel.hidden) renderAdaptation(adaptPanel, path, f);
     });
     list.append(
       el(
@@ -277,16 +299,156 @@ async function loadSaved() {
         f.score !== null ? el("span", { className: "score", textContent: `${f.score} %` }) : null,
         el("a", { href: safeUrl(f.offer.url), target: "_blank", rel: "noopener noreferrer", textContent: f.offer.title }),
         el("p", { textContent: [f.offer.company, f.offer.location].filter(Boolean).join(" · ") }),
-        el("div", { className: "row" }, select, write, copy, remove),
+        el("div", { className: "row" }, select, write, copy, adaptButton, remove),
         note,
         letter,
+        adaptPanel,
       ),
     );
   }
 }
 
+/* ---------- CV adapté à une offre ---------- */
+
+const listOf = (items, className) => el("ul", { className }, ...items.map((t) => el("li", { textContent: t })));
+
+function showAdaptationResult(box, path, a, onDone) {
+  const out = el("div", {});
+  const how = a.methode === "aucune"
+    ? "Version gratuite sans IA : un résumé ciblé, fait seulement d'éléments de votre CV, est ajouté en tête. Le reste est inchangé."
+    : `Version rédigée par ${a.methode === "claude" ? "Claude" : "l'IA locale"}, vérifiée ensuite par l'application.`;
+  out.append(el("p", { className: "hint", textContent: [a.avertissement, how].filter(Boolean).join(" ") }));
+  if (a.a_verifier.length) {
+    out.append(el("h4", { textContent: "À vérifier avant d'utiliser ce CV" }));
+    out.append(el("p", { className: "hint", textContent: "Ces éléments ne figurent pas dans votre CV d'origine. Retirez-les s'ils ne sont pas exacts." }));
+    out.append(listOf(a.a_verifier, "warning-list"));
+  }
+  out.append(el("h4", { textContent: `Ce que l'offre demande et que votre CV montre déjà (${a.exigences_couvertes.length})` }));
+  out.append(listOf(a.exigences_couvertes.map((c) => (c.preuve ? `${c.exigence} — « ${c.preuve} »` : c.exigence)), "ok-list"));
+  out.append(el("h4", { textContent: `Demandé par l'offre mais absent de votre CV (${a.exigences_absentes.length})` }));
+  out.append(el("p", { className: "hint", textContent: "Rien n'a été ajouté pour ces points. Si vous les avez réellement, ajoutez-les vous-même avec un exemple ; sinon, préparez une réponse pour l'entrevue." }));
+  out.append(listOf(a.exigences_absentes, "missing-list"));
+  out.append(el("h4", { textContent: "Conseils" }));
+  out.append(listOf(a.conseils, ""));
+  if (a.changements.length) {
+    out.append(el("h4", { textContent: "Changements apportés" }));
+    out.append(listOf(a.changements.map((c) => `${c.section} : ${c.raison}`), ""));
+  }
+  out.append(el("h4", { textContent: "CV adapté" }));
+  const cv = el("textarea", { rows: 16, value: a.cv_adapte, className: "cv", readOnly: true, ariaLabel: "CV adapté" });
+  const copy = el("button", { type: "button", className: "secondary small", textContent: "Copier le CV adapté" });
+  copy.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(cv.value);
+      copy.textContent = "Copié ✓";
+    } catch {
+      cv.select();
+    }
+  });
+  const word = el("a", { className: "button secondary small", href: `${path}/cv.docx`, textContent: "Télécharger en Word", download: "" });
+  const diffBox = el("div", { className: "diff", hidden: true });
+  for (const d of a.differences) {
+    if (d.type === "egal") continue;
+    diffBox.append(el("div", { className: d.type, textContent: (d.type === "ajout" ? "+ " : "− ") + d.texte }));
+  }
+  if (!diffBox.childElementCount) diffBox.append(el("div", { textContent: "Aucune différence." }));
+  const diffButton = el("button", { type: "button", className: "secondary small", textContent: "Voir ce qui a changé" });
+  diffButton.addEventListener("click", () => {
+    diffBox.hidden = !diffBox.hidden;
+    diffButton.textContent = diffBox.hidden ? "Voir ce qui a changé" : "Masquer les changements";
+  });
+  const redo = el("button", { type: "button", className: "secondary small", textContent: "Refaire l'adaptation" });
+  redo.addEventListener("click", onDone);
+  out.append(cv, el("div", { className: "row" }, copy, word, diffButton, redo), diffBox);
+  box.replaceChildren(out);
+}
+
+function renderAdaptation(box, path, fav) {
+  if (fav.adaptation) {
+    showAdaptationResult(box, path, fav.adaptation, () => askForCv(box, path, fav));
+  } else {
+    askForCv(box, path, fav);
+  }
+}
+
+function askForCv(box, path, fav) {
+  const form = el("form", {});
+  const file = el("input", { type: "file", name: "file", accept: ".pdf,.docx,.txt,.md" });
+  const keep = el("label", { className: "consent", hidden: hosted || cvKept },
+    el("input", { type: "checkbox", name: "garder", value: "true" }),
+    " Garder ce CV sur cet ordinateur pour les prochaines offres");
+  const status = el("p", { className: "status", role: "status" });
+  const go = el("button", { type: "submit", textContent: "Comparer et adapter mon CV" });
+  form.append(
+    el("p", { className: "hint", textContent: `L'application compare votre CV à l'offre, puis propose une version adaptée sans rien inventer. Moteur : ${ENGINE_TEXT[engine.ia]}.` }),
+    el("label", {}, cvKept ? "Votre CV gardé sera utilisé. Pour en utiliser un autre, choisissez un fichier : " : "Votre CV (PDF texte, Word ou texte) : ", file),
+    keep, go, status,
+  );
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!cvKept && !file.files.length) {
+      status.textContent = "Choisissez d'abord le fichier de votre CV.";
+      return;
+    }
+    go.disabled = true;
+    status.textContent = engine.ia === "aucune" ? "Comparaison en cours…" : "Adaptation en cours (cela peut prendre une minute ou plus)…";
+    try {
+      const updated = await api(`${path}/cv`, { method: "POST", body: new FormData(form) });
+      if (form.garder.checked) cvKept = true;
+      fav.adaptation = updated.adaptation;
+      showAdaptationResult(box, path, updated.adaptation, () => askForCv(box, path, fav));
+    } catch (err) {
+      status.textContent = `Erreur : ${err.message}`;
+      go.disabled = false;
+    }
+  });
+  box.replaceChildren(form);
+}
+
 $("show-manual").addEventListener("click", () => {
   $("manual-form").hidden = !$("manual-form").hidden;
+});
+
+function fillOffer(o) {
+  const f = $("manual-form");
+  for (const name of ["title", "company", "location", "salary_min", "salary_max", "schedule", "work_mode"]) {
+    if (o[name] !== null && o[name] !== undefined && o[name] !== "") f[name].value = o[name];
+  }
+  if (o.description && !f.description.value.trim()) f.description.value = o.description;
+  if (o.url) f.url.value = o.url;
+}
+
+async function readOffer(json, button) {
+  const status = $("manual-status");
+  button.disabled = true;
+  status.textContent = engine.ia === "locale" ? "Lecture en cours (l'IA locale peut prendre une minute)…" : "Lecture en cours…";
+  try {
+    const o = await api("/api/offre/analyser", { method: "POST", json });
+    fillOffer(o);
+    const found = ["title", "company", "location", "salary_min", "schedule", "work_mode"].filter((k) => o[k]).length;
+    status.textContent = [o.avertissement, `Fiche remplie (${found} champ(s) trouvé(s)). Vérifiez avant d'ajouter.`].filter(Boolean).join(" ");
+  } catch (err) {
+    status.textContent = err.message;
+  }
+  button.disabled = false;
+}
+
+$("read-url").addEventListener("click", (e) => {
+  const url = $("manual-form").url.value.trim();
+  if (!url) {
+    $("manual-status").textContent = "Collez d'abord l'adresse de l'offre.";
+    return;
+  }
+  readOffer({ url }, e.target);
+});
+
+$("read-text").addEventListener("click", (e) => {
+  const texte = $("manual-form").description.value.trim();
+  if (!texte) {
+    $("manual-status").textContent = "Collez d'abord le texte de l'annonce dans Description.";
+    return;
+  }
+  readOffer({ texte }, e.target);
 });
 
 $("manual-form").addEventListener("submit", async (e) => {
@@ -298,8 +460,11 @@ $("manual-form").addEventListener("submit", async (e) => {
       json: {
         title: f.title.value, company: f.company.value || null, location: f.location.value || null,
         url: f.url.value, description: f.description.value,
+        salary_min: num(f.salary_min.value), salary_max: num(f.salary_max.value),
+        schedule: f.schedule.value || null, work_mode: f.work_mode.value || null,
       },
     });
+    $("manual-status").textContent = "";
     f.reset();
     f.hidden = true;
     $("saved-status").textContent = "Offre ajoutée.";
@@ -311,8 +476,56 @@ $("manual-form").addEventListener("submit", async (e) => {
 
 /* ---------- Paramètres ---------- */
 
+function showCvKept() {
+  $("cv-kept-line").textContent = cvKept
+    ? "Le texte de votre CV est gardé sur cet ordinateur pour l'adapter aux offres."
+    : "Le texte de votre CV n'est pas gardé.";
+  $("forget-cv").hidden = !cvKept;
+}
+
+async function loadEngine() {
+  const info = await api("/api/ia");
+  const f = $("engine-form");
+  for (const radio of f.querySelectorAll("input[name=moteur]")) radio.checked = radio.value === info.moteur;
+  f.consentement.checked = info.consentement_claude;
+  const select = f.modele;
+  select.replaceChildren(...info.ollama_modeles.map((m) => el("option", { value: m, textContent: m, selected: m === info.modele })));
+  const actuel = info.actuel;
+  $("engine-status").textContent = [
+    `Moteur utilisé maintenant : ${ENGINE_TEXT[actuel.ia]}.`,
+    actuel.ia_note,
+    info.moteur === "locale" && !info.ollama_modeles.length ? "Ollama n'est pas lancé ou n'a aucun modèle : la version sans IA est utilisée en attendant." : "",
+  ].filter(Boolean).join(" ");
+  syncEngineForm();
+}
+
+function syncEngineForm() {
+  const f = $("engine-form");
+  const choice = f.querySelector("input[name=moteur]:checked")?.value;
+  $("claude-consent").hidden = choice !== "claude";
+  $("model-label").hidden = choice !== "locale" || !f.modele.options.length;
+}
+
+$("engine-form").addEventListener("change", syncEngineForm);
+
+$("engine-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = e.target;
+  const moteur = f.querySelector("input[name=moteur]:checked")?.value || "aucune";
+  try {
+    await api("/api/ia", { method: "PUT", json: { moteur, modele: f.modele.value || null, consentement: f.consentement.checked } });
+    $("engine-form-status").textContent = "Choix enregistré.";
+    await loadEngine();
+    await refreshWarning();
+  } catch (err) {
+    $("engine-form-status").textContent = `Erreur : ${err.message}`;
+  }
+});
+
 async function loadSettings() {
+  showCvKept();
   if (hosted) return;
+  loadEngine();
   const status = await api("/api/settings");
   for (const badge of document.querySelectorAll(".badge")) {
     const ok = status[badge.dataset.key];
@@ -338,8 +551,53 @@ $("settings-form").addEventListener("submit", async (e) => {
   }
 });
 
+$("forget-cv").addEventListener("click", async () => {
+  await api("/api/cv-base", { method: "DELETE" });
+  cvKept = false;
+  showCvKept();
+  $("settings-status").textContent = "CV gardé effacé.";
+});
+
+/* ---------- Journal et « Transmettre Log » ---------- */
+
+$("send-log").addEventListener("click", async () => {
+  const button = $("send-log");
+  button.disabled = true;
+  $("log-panel").hidden = false;
+  $("log-status").textContent = "Préparation du courriel…";
+  try {
+    const r = await api("/api/journal/transmettre", { method: "POST" });
+    $("log-preview").textContent = r.message;
+    $("log-preview").dataset.full = r.contenu;
+    $("log-status").textContent = r.courriel_ouvert
+      ? `Votre messagerie s'ouvre avec un courriel prêt${r.destinataire ? "" : " (ajoutez l'adresse du destinataire)"}. Joignez-y le fichier ${r.fichier}, enregistré dans ${r.dossier}, puis envoyez.`
+      : `Aucune messagerie n'a pu s'ouvrir. Le journal est enregistré dans ${r.dossier} (${r.fichier}). Vous pouvez aussi le copier ci-dessous et le coller dans votre messagerie web (Gmail, Outlook.com…)${r.destinataire ? `, à envoyer à ${r.destinataire}` : ""}.`;
+  } catch (err) {
+    $("log-status").textContent = `Erreur : ${err.message}`;
+  }
+  button.disabled = false;
+});
+
+$("copy-log").addEventListener("click", async () => {
+  const text = $("log-preview").dataset.full || $("log-preview").textContent;
+  try {
+    await navigator.clipboard.writeText(text);
+    $("copy-log").textContent = "Copié ✓";
+  } catch {
+    $("log-status").textContent = "La copie a échoué : utilisez « Télécharger le journal ».";
+  }
+});
+
+$("clear-log").addEventListener("click", async () => {
+  if (!confirm("Effacer le journal technique ?")) return;
+  await api("/api/journal", { method: "DELETE" });
+  $("log-panel").hidden = true;
+});
+
 $("forget-profile").addEventListener("click", async () => {
   await api("/api/profile", { method: "DELETE" });
+  cvKept = false;
+  showCvKept();
   showProfile(null);
   $("criteria-form").reset();
   $("criteria-section").hidden = true;
@@ -424,6 +682,8 @@ async function start() {
     $("keys-area").hidden = true;
     $("account-area").hidden = false;
     $("delete-area").hidden = false;
+    $("journal-area").hidden = true;
+    $("keep-cv-label").hidden = true;
     $("saved-hint").textContent = "Les offres gardées et l'avancement de vos candidatures, liés à votre compte.";
     $("invitation-label").hidden = !status.code_invitation;
     $("signup-form").invitation.required = status.code_invitation;

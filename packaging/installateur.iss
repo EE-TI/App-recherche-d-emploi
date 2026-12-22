@@ -1,7 +1,7 @@
 ; Installateur Windows (Inno Setup 6). Construit par GitHub Actions.
 ; Installation pour l'utilisateur courant : aucun droit d'administrateur requis.
 #ifndef AppVersion
-  #define AppVersion "4.0.0"
+  #define AppVersion "4.1.0"
 #endif
 
 [Setup]
