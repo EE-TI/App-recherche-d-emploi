@@ -7,6 +7,7 @@ pour le développement.
 """
 
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -56,6 +57,19 @@ def daily_cv_limit() -> int:
         return int(os.environ.get("RECHERCHE_EMPLOI_LIMITE_CV", "10"))
     except ValueError:
         return 10
+
+
+SUPPORT_FILE = Path(__file__).parent / "support.txt"
+
+
+def support_email() -> str:
+    """Adresse qui reçoit les journaux (« Transmettre Log »). Fixée à la construction du programme
+    (fichier app/support.txt écrit par GitHub Actions) ou par RECHERCHE_EMPLOI_SUPPORT.
+    Jamais dans le dépôt public. Vide : le courriel s'ouvre sans destinataire."""
+    value = os.environ.get("RECHERCHE_EMPLOI_SUPPORT", "").strip()
+    if not value and SUPPORT_FILE.is_file():
+        value = SUPPORT_FILE.read_text(encoding="utf-8").strip()
+    return value if re.fullmatch(r"[^@\s<>,;\"']+@[^@\s<>,;\"']+\.[A-Za-z]{2,}", value) else ""
 
 
 def status() -> dict[str, bool]:

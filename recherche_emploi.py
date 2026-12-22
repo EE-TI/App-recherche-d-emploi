@@ -8,6 +8,7 @@ C'est le point d'entrée utilisé par l'installateur Windows (PyInstaller).
 """
 
 import logging
+import os
 import socket
 import sys
 import threading
@@ -17,19 +18,26 @@ import webbrowser
 
 import uvicorn
 
-from app import settings
+from app import journal
 from app.main import app
 
 TITLE = "Recherche d'emploi"
 
 
 def _redirect_output() -> None:
-    """Sans console (application fenêtrée), écrire les journaux dans le dossier de données."""
+    """Journal de diagnostic dans le dossier de données (sans donnée personnelle, voir app/journal.py).
+    Sans console (application fenêtrée), la sortie brute est jetée : seul le journal filtré est écrit."""
     if sys.stdout is None or sys.stderr is None:
-        log = open(settings.data_dir() / "journal.txt", "a", encoding="utf-8", buffering=1)
-        sys.stdout = sys.stdout or log
-        sys.stderr = sys.stderr or log
-    logging.basicConfig(level=logging.INFO, stream=sys.stderr)
+        sink = open(os.devnull, "w", encoding="utf-8")
+        sys.stdout = sys.stdout or sink
+        sys.stderr = sys.stderr or sink
+    journal.setup()
+
+    def log_crash(kind, exc, tb):
+        exc.__traceback__ = tb
+        journal.error_reference(exc, "démarrage ou fenêtre")
+
+    sys.excepthook = log_crash
 
 
 def free_port() -> int:
@@ -53,7 +61,8 @@ def start_server(port: int) -> uvicorn.Server:
 
 def self_check(port: int) -> None:
     """Vérification après construction : les pages principales répondent."""
-    for path in ("/", "/static/app.js", "/static/style.css", "/api/status", "/api/settings", "/api/favorites"):
+    for path in ("/", "/static/app.js", "/static/style.css", "/api/status", "/api/settings", "/api/favorites",
+                 "/api/ia", "/api/cv-base", "/api/journal/transmettre"):
         with urllib.request.urlopen(f"http://127.0.0.1:{port}{path}", timeout=5) as r:
             if r.status != 200:
                 raise RuntimeError(f"{path} : {r.status}")
@@ -78,7 +87,7 @@ def main() -> None:
         webview.create_window(TITLE, url, width=1000, height=800, min_size=(640, 480))
         webview.start()
     except Exception:  # pas de fenêtre possible : navigateur par défaut
-        logging.exception("Fenêtre indisponible, ouverture dans le navigateur.")
+        logging.warning("Fenêtre indisponible, ouverture dans le navigateur : %s", journal.safe_trace(sys.exc_info()[1]))
         webbrowser.open(url)
         try:
             while True:

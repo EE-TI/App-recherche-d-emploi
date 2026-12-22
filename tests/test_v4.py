@@ -60,15 +60,16 @@ def test_manual_offer(client):
 
 def test_cover_letter(client, monkeypatch):
     client.post("/api/favorites", json={"offer": OFFER})
-    assert client.post("/api/favorites/adzuna/42/lettre").status_code == 503
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
-    assert client.post("/api/favorites/adzuna/42/lettre").status_code == 409
+    free = client.post("/api/favorites/adzuna/42/lettre").json()  # gratuite, sans profil : modèle à compléter
+    assert free["methode"] == "aucune" and "Chargé de projet TI" in free["letter"] and "[Votre nom]" in free["letter"]
     storage.save_profile(PROFILE)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
+    assert client.put("/api/ia", json={"moteur": "claude", "consentement": True}).status_code == 200
     seen = {}
-    monkeypatch.setattr(ai, "write_cover_letter", lambda p, o: seen.update(p=p, o=o) or "Madame, Monsieur,")
+    monkeypatch.setattr(ai, "text", lambda system, user: seen.update(user=user) or "Madame, Monsieur,")
     r = client.post("/api/favorites/adzuna/42/lettre")
-    assert r.status_code == 200 and r.json()["letter"] == "Madame, Monsieur,"
-    assert seen["o"].title == "Chargé de projet TI"
+    assert r.status_code == 200 and r.json()["letter"] == "Madame, Monsieur," and r.json()["methode"] == "claude"
+    assert "Chargé de projet TI" in seen["user"]
     assert client.patch("/api/favorites/adzuna/42", json={"letter": "modifiée"}).json()["letter"] == "modifiée"
 
 

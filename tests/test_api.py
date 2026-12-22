@@ -25,7 +25,21 @@ def client(monkeypatch):
     return TestClient(main.app)
 
 
+def use_claude(client):
+    r = client.put("/api/ia", json={"moteur": "claude", "consentement": True})
+    assert r.status_code == 200 and r.json()["actuel"]["ia"] == "claude"
+
+
+def test_claude_key_alone_sends_nothing(client, monkeypatch):
+    """Une clé enregistrée ne suffit pas : sans accord explicite, rien n'est envoyé à Claude."""
+    monkeypatch.setattr(ai, "extract_profile", lambda cv: pytest.fail("Claude ne doit pas être appelé"))
+    resp = client.post("/api/cv", files={"file": ("cv.txt", "Analyste de données\nSQL".encode())})
+    assert resp.status_code == 200 and resp.json()["methode"] == "aucune"
+    assert client.put("/api/ia", json={"moteur": "claude"}).status_code == 409
+
+
 def test_cv_upload_returns_criteria(client, monkeypatch):
+    use_claude(client)
     seen = {}
     monkeypatch.setattr(ai, "extract_profile", lambda cv: seen.setdefault("cv", cv) and PROFILE)
     resp = client.post("/api/cv", files={"file": ("cv.txt", "Chargé de projet TI, Agile".encode())})
@@ -41,7 +55,7 @@ def test_cv_upload_without_claude_key_uses_local_analysis(client, monkeypatch):
     resp = client.post("/api/cv", files={"file": ("cv.txt", cv.encode())})
     assert resp.status_code == 200
     body = resp.json()
-    assert body["methode"] == "locale"
+    assert body["methode"] == "aucune"
     assert body["criteria"]["titles"] == ["Chargée de projet TI"]
     assert {"Agile", "SQL", "Power BI"} <= set(body["criteria"]["skills"])
     assert body["criteria"]["region"] == "Montréal"
@@ -50,7 +64,7 @@ def test_cv_upload_without_claude_key_uses_local_analysis(client, monkeypatch):
 def test_image_cv_without_claude_key_explains(client, monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY")
     resp = client.post("/api/cv", files={"file": ("cv.png", b"\x89PNG")})
-    assert resp.status_code == 422 and "clé Claude" in resp.json()["detail"]
+    assert resp.status_code == 422 and "image" in resp.json()["detail"]
 
 
 def test_claude_failure_falls_back_to_local(client, monkeypatch):
@@ -60,9 +74,10 @@ def test_claude_failure_falls_back_to_local(client, monkeypatch):
         raise anthropic.APIConnectionError(request=httpx.Request("POST", "https://api.anthropic.com"))
 
     monkeypatch.setattr(ai, "extract_profile", boom)
+    use_claude(client)
     resp = client.post("/api/cv", files={"file": ("cv.txt", "Analyste de données\nSQL".encode())})
     assert resp.status_code == 200
-    assert resp.json()["methode"] == "locale" and "locale" in resp.json()["avertissement"]
+    assert resp.json()["methode"] == "aucune" and "sans IA" in resp.json()["avertissement"]
 
 
 def test_search_without_adzuna_gives_links(client, monkeypatch):

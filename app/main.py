@@ -4,12 +4,15 @@ import csv
 import io
 import json
 import os
+import re
+import unicodedata
 import uuid
+from contextlib import asynccontextmanager
 from datetime import date
 from pathlib import Path
-from urllib.parse import urlsplit
+import webbrowser
+from urllib.parse import quote, urlsplit
 
-import anthropic
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request, Response, UploadFile
 from fastapi.concurrency import run_in_threadpool
@@ -18,10 +21,18 @@ from fastapi.staticfiles import StaticFiles
 from keyring.errors import KeyringError
 from pydantic import BaseModel, Field
 
-from . import ai, auth, job_links, local_profile, matching, settings, storage
+import logging
+import secrets
+import time
+
+from fastapi import Form
+
+from . import assistant, auth, docx_export, job_links, journal, local_ai, matching, offer_import, settings, storage
 from .cv_parser import UnsupportedFormat, read_cv
-from .models import Criteria, JobOffer, Match, Profile
+from .models import Criteria, JobOffer, Match, Schedule, WorkMode
 from .sources import adzuna
+
+log = logging.getLogger("recherche_emploi")
 
 MAX_CV_BYTES = 10 * 1024 * 1024
 STATIC = Path(__file__).parent / "static"
@@ -42,7 +53,13 @@ def load_env(path: Path = ENV_FILE) -> None:
 
 load_env()
 
-app = FastAPI(title="App de recherche d'emploi", docs_url=None, redoc_url=None, openapi_url=None)
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    journal.setup()
+    yield
+
+
+app = FastAPI(title="App de recherche d'emploi", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
@@ -78,7 +95,20 @@ async def security(request: Request, call_next):
             origin and _host_only(urlsplit(origin).netloc) != _host_only(request.headers.get("host", ""))
         ):
             return JSONResponse({"detail": "Requête refusée."}, status_code=403)
-    response = await call_next(request)
+    started = time.monotonic()
+    action = f"{request.method} {request.url.path}"  # jamais les paramètres ni le contenu
+    try:
+        response = await call_next(request)
+    except Exception as exc:  # erreur imprévue : référence dans le journal, message clair à l'écran
+        ref = journal.error_reference(exc, action)
+        response = JSONResponse(
+            {"detail": f"Erreur inattendue (référence {ref}). Utilisez « Transmettre Log » dans l'onglet "
+                       "Paramètres pour la signaler.", "reference": ref},
+            status_code=500,
+        )
+    if request.url.path.startswith("/api/"):
+        level = logging.WARNING if response.status_code >= 500 else logging.INFO
+        log.log(level, "%s %s %d ms", action, response.status_code, round((time.monotonic() - started) * 1000))
     response.headers["Content-Security-Policy"] = CSP
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "no-referrer"
@@ -115,12 +145,54 @@ def status(request: Request) -> dict:
         "connecte": user is not None,
         "courriel": storage.get_user(user)["email"] if hosted and user else None,
         "code_invitation": hosted and bool(settings.invitation_code()),
+    } | (_engine_status(user) if (user or not hosted) else {})
+
+
+def _engine_status(user: str) -> dict:
+    engine = assistant.current(user)
+    return {
+        "ia": engine.name,
+        "ia_libelle": engine.label,
+        "ia_note": engine.note,
+        "cv_garde": not settings.hosted() and storage.load_cv_text(user) is not None,
     }
 
 
 def _desktop_only() -> None:
     if settings.hosted():
         raise HTTPException(403, "Les clés sont gérées par l'administrateur du service en ligne.")
+
+
+# --- Moteur d'IA (ordinateur seulement) ----------------------------------------------
+
+class EngineChoice(BaseModel):
+    moteur: str
+    modele: str | None = Field(None, max_length=100)
+    consentement: bool = False
+
+
+@app.get("/api/ia", dependencies=[Depends(_desktop_only)])
+def get_engine(user: str = Depends(auth.current_user)) -> dict:
+    prefs = assistant.preferences(user)
+    return {
+        **prefs,
+        "consentement_claude": bool(prefs["consentement_claude"]),
+        "ollama_modeles": local_ai.models(),
+        "cle_claude": bool(settings.get("ANTHROPIC_API_KEY")),
+        "actuel": _engine_status(user),
+    }
+
+
+@app.put("/api/ia", dependencies=[Depends(_desktop_only)])
+def put_engine(choice: EngineChoice, user: str = Depends(auth.current_user)) -> dict:
+    try:
+        assistant.set_preferences(user, choice.moteur, choice.modele, choice.consentement)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    log.info("Moteur d'IA choisi : %s", choice.moteur)
+    return get_engine(user)
 
 
 @app.get("/api/settings", dependencies=[Depends(_desktop_only)])
@@ -205,12 +277,6 @@ def delete_account(request: Request, response: Response, user: str = Depends(aut
     return {"ok": True}
 
 
-def _missing(message: str) -> str:
-    if settings.hosted():
-        return message + " Prévenez l'administrateur du service."
-    return message + " Vérifiez l'onglet Paramètres."
-
-
 # --- Profil -----------------------------------------------------------------
 
 @app.get("/api/profile")
@@ -224,58 +290,97 @@ def delete_profile(user: str = Depends(auth.current_user)) -> dict:
     return {"ok": True}
 
 
-def _check_ai_quota(user: str) -> None:
-    if settings.hosted() and storage.count_cv_today(user) >= settings.daily_cv_limit():
-        raise HTTPException(429, "Limite quotidienne d'utilisation de l'IA atteinte. Réessayez demain.")
-
-
-@app.post("/api/cv", response_model=dict)
-async def upload_cv(file: UploadFile, user: str = Depends(auth.current_user)) -> dict:
-    """Lit le CV en mémoire (le fichier n'est pas gardé) et mémorise le profil extrait.
-
-    Avec une clé Claude, l'IA lit le CV (y compris photos et PDF numérisés). Sans clé,
-    ou si Claude ne répond pas, une analyse locale prend le relais pour les CV texte.
-    """
+async def _read_upload(file: UploadFile):
     data = await file.read(MAX_CV_BYTES + 1)
     if len(data) > MAX_CV_BYTES:
         raise HTTPException(413, "Le fichier dépasse 10 Mo.")
     try:
-        cv = await run_in_threadpool(read_cv, file.filename or "", data)
+        return await run_in_threadpool(read_cv, file.filename or "", data)
     except UnsupportedFormat as exc:
         raise HTTPException(415, str(exc)) from exc
     except Exception as exc:  # fichier corrompu ou protégé
+        log.warning("CV illisible : %s", journal.safe_trace(exc))
         raise HTTPException(422, "Impossible de lire ce fichier. Essayez un PDF ou un document Word.") from exc
 
-    method, warning = "locale", None
-    profile: Profile | None = None
-    if settings.get("ANTHROPIC_API_KEY"):
-        _check_ai_quota(user)
-        try:
-            profile = await run_in_threadpool(ai.extract_profile, cv)
-            method = "claude"
-            if settings.hosted():
-                storage.record_cv(user)
-        except ai.ExtractionRefused as exc:
-            warning = str(exc)
-        except anthropic.AuthenticationError:
-            warning = _missing("La clé Claude est refusée.")
-        except anthropic.APIError:
-            warning = "Claude ne répond pas pour le moment."
-    if profile is None:
-        if cv.text is None:
-            raise HTTPException(
-                422,
-                (warning + " " if warning else "")
-                + "Ce CV est une image ou un PDF numérisé : sans clé Claude, utilisez un CV PDF texte "
-                "ou Word, ou remplissez vos critères à la main.",
-            )
-        profile = local_profile.extract(cv.text)
-        if warning:
-            warning += " Analyse locale utilisée à la place."
+
+def _keep_cv(text: str | None, keep: bool, user: str) -> bool:
+    """Le texte du CV n'est gardé que sur l'ordinateur, et seulement si la personne le demande."""
+    if keep and text and not settings.hosted():
+        storage.save_cv_text(text[: assistant.MAX_CV_CHARS], user)
+        return True
+    return False
+
+
+@app.post("/api/cv", response_model=dict)
+async def upload_cv(
+    file: UploadFile, garder: bool = Form(False), user: str = Depends(auth.current_user)
+) -> dict:
+    """Lit le CV en mémoire et mémorise le profil extrait (sans coordonnées).
+
+    Le fichier n'est jamais gardé. Le texte du CV l'est seulement sur l'ordinateur et si la
+    personne coche « garder mon CV », pour pouvoir l'adapter aux offres plus tard.
+    """
+    cv = await _read_upload(file)
+    try:
+        profile, engine, warning = await run_in_threadpool(assistant.profile_from_cv, cv, user)
+    except assistant.UnreadableCV as exc:
+        raise HTTPException(422, str(exc)) from exc
     criteria = Criteria.from_profile(profile)
     storage.save_profile(profile, user)
     storage.save_criteria(criteria, user)
-    return {"profile": profile, "criteria": criteria, "methode": method, "avertissement": warning}
+    kept = _keep_cv(cv.text, garder, user)
+    log.info("CV analysé : moteur %s, %d titres, %d compétences, CV gardé : %s",
+             engine.name, len(profile.target_titles), len(profile.skills), "oui" if kept else "non")
+    return {"profile": profile, "criteria": criteria, "methode": engine.name, "avertissement": warning,
+            "cv_garde": kept or storage.load_cv_text(user) is not None}
+
+
+@app.get("/api/cv-base")
+def cv_base(user: str = Depends(auth.current_user)) -> dict:
+    text = storage.load_cv_text(user)
+    return {"garde": text is not None, "caracteres": len(text or "")}
+
+
+@app.delete("/api/cv-base")
+def forget_cv_base(user: str = Depends(auth.current_user)) -> dict:
+    storage.forget_cv_text(user)
+    log.info("CV de base effacé")
+    return {"ok": True}
+
+
+# --- Lire une offre à partir de son adresse ou de son texte ------------------------------
+
+class OfferSource(BaseModel):
+    url: str | None = Field(None, max_length=2000)
+    texte: str | None = Field(None, max_length=50000)
+
+
+@app.post("/api/offre/analyser")
+async def analyse_offer(body: OfferSource, user: str = Depends(auth.current_user)) -> dict:
+    """Remplit la fiche d'une offre trouvée ailleurs. Rien n'est enregistré : la personne vérifie,
+    puis ajoute l'offre. Avec l'adresse, seule la page de l'offre est contactée."""
+    url = (body.url or "").strip() or None
+    structured = False
+    if body.texte and body.texte.strip():
+        fields = offer_import.from_text(body.texte)
+        origin = "texte"
+    elif url:
+        try:
+            url, html = await offer_import.fetch_page(url)
+        except offer_import.OfferImportError as exc:
+            log.info("Lecture d'offre impossible : %s", type(exc.__cause__).__name__ if exc.__cause__ else "refus")
+            raise HTTPException(422, str(exc)) from exc
+        fields, structured = offer_import.parse_page(html)
+        origin = "page"
+    else:
+        raise HTTPException(422, "Indiquez l'adresse de l'offre ou collez son texte.")
+    engine, warning = assistant.Engine("aucune"), None
+    if not structured:
+        fields, engine, warning = await run_in_threadpool(assistant.improve_offer, fields, user)
+    found = [k for k in ("title", "company", "location", "salary_min", "schedule", "work_mode") if fields.get(k)]
+    log.info("Offre lue (%s) : données structurées %s, moteur %s, champs trouvés %s",
+             origin, "oui" if structured else "non", engine.name, ",".join(found) or "aucun")
+    return {**fields, "url": url, "structuree": structured, "methode": engine.name, "avertissement": warning}
 
 
 # --- Recherche --------------------------------------------------------------
@@ -298,11 +403,15 @@ async def search(criteria: Criteria, user: str = Depends(auth.current_user)) -> 
             offers = await adzuna.search(criteria, client)
     except httpx.HTTPStatusError as exc:
         code = exc.response.status_code
+        log.warning("Adzuna a répondu %d", code)
         msg = "Clés Adzuna refusées." if code in (401, 403) else f"Adzuna a répondu {code}."
         raise HTTPException(502, msg) from exc
     except httpx.HTTPError as exc:
+        log.warning("Adzuna injoignable : %s", type(exc).__name__)
         raise HTTPException(502, "Impossible de joindre Adzuna.") from exc
-    return SearchResult(offres=matching.rank(offers, criteria)[:50], liens=links, adzuna=True)
+    ranked = matching.rank(offers, criteria)[:50]
+    log.info("Recherche Adzuna : %d offres reçues, %d gardées après filtres", len(offers), len(ranked))
+    return SearchResult(offres=ranked, liens=links, adzuna=True)
 
 
 # --- Mes offres (favoris et suivi) -------------------------------------------
@@ -324,6 +433,10 @@ class ManualOffer(BaseModel):
     location: str | None = Field(None, max_length=300)
     url: str = Field(max_length=2000)
     description: str = Field("", max_length=20000)
+    salary_min: int | None = Field(None, ge=0, le=10_000_000)
+    salary_max: int | None = Field(None, ge=0, le=10_000_000)
+    schedule: Schedule | None = None
+    work_mode: WorkMode | None = None
 
 
 @app.get("/api/favorites")
@@ -363,29 +476,69 @@ def remove_favorite(source: str, offer_id: str, user: str = Depends(auth.current
     return {"ok": True}
 
 
-@app.post("/api/favorites/{source}/{offer_id}/lettre")
-async def cover_letter(source: str, offer_id: str, user: str = Depends(auth.current_user)) -> dict:
-    """Rédige une lettre de présentation pour une offre gardée (clé Claude requise)."""
+def _favorite_or_404(source: str, offer_id: str, user: str) -> dict:
     fav = storage.get_favorite(source, offer_id, user)
     if fav is None:
         raise HTTPException(404, "Offre introuvable dans vos offres suivies.")
-    if not settings.get("ANTHROPIC_API_KEY"):
-        raise HTTPException(503, _missing("La lettre de présentation demande une clé Claude."))
+    return fav
+
+
+@app.post("/api/favorites/{source}/{offer_id}/lettre")
+async def cover_letter(source: str, offer_id: str, user: str = Depends(auth.current_user)) -> dict:
+    """Rédige une lettre de présentation. Gratuit : modèle à compléter, ou IA locale ;
+    Claude seulement si la personne l'a choisi."""
+    fav = _favorite_or_404(source, offer_id, user)
     profile = storage.load_profile(user)
-    if profile is None:
-        raise HTTPException(409, "Déposez d'abord votre CV pour que la lettre s'appuie sur votre profil.")
-    _check_ai_quota(user)
-    try:
-        letter = await run_in_threadpool(ai.write_cover_letter, profile, JobOffer.model_validate(fav["offer"]))
-    except ai.ExtractionRefused as exc:
-        raise HTTPException(422, str(exc)) from exc
-    except anthropic.AuthenticationError as exc:
-        raise HTTPException(502, _missing("La clé Claude est refusée.")) from exc
-    except anthropic.APIError as exc:
-        raise HTTPException(502, "Claude ne répond pas pour le moment. Réessayez plus tard.") from exc
-    if settings.hosted():
-        storage.record_cv(user)
-    return storage.update_favorite(source, offer_id, None, None, user, letter=letter)
+    letter, engine, warning = await run_in_threadpool(
+        assistant.cover_letter, profile, JobOffer.model_validate(fav["offer"]), user
+    )
+    log.info("Lettre rédigée : moteur %s, profil %s", engine.name, "oui" if profile else "non")
+    updated = storage.update_favorite(source, offer_id, None, None, user, letter=letter)
+    return {**updated, "methode": engine.name, "avertissement": warning}
+
+
+@app.post("/api/favorites/{source}/{offer_id}/cv")
+async def adapt_cv(
+    source: str, offer_id: str, file: UploadFile | None = None, garder: bool = Form(False),
+    user: str = Depends(auth.current_user),
+) -> dict:
+    """Compare le CV à l'offre et propose une version adaptée, sans rien inventer.
+    Le CV vient du fichier envoyé, sinon du CV de base gardé sur l'ordinateur."""
+    fav = _favorite_or_404(source, offer_id, user)
+    if file is not None and file.filename:
+        cv = await _read_upload(file)
+        if cv.text is None:
+            raise HTTPException(422, "Pour adapter le CV, utilisez un CV PDF texte ou Word (pas une image).")
+        text = cv.text
+        _keep_cv(text, garder, user)
+    else:
+        text = storage.load_cv_text(user)
+        if not text:
+            raise HTTPException(409, "Choisissez le fichier de votre CV pour l'adapter à cette offre.")
+    if len(text.strip()) < 100:
+        raise HTTPException(422, "Ce CV contient trop peu de texte pour être adapté.")
+    result = await run_in_threadpool(
+        assistant.adapt_cv, text, JobOffer.model_validate(fav["offer"]), storage.load_profile(user), user
+    )
+    log.info("CV adapté : moteur %s, %d exigences couvertes, %d absentes, %d points à vérifier",
+             result["methode"], len(result["exigences_couvertes"]), len(result["exigences_absentes"]),
+             len(result["a_verifier"]))
+    return storage.update_favorite(source, offer_id, None, None, user, adaptation=result)
+
+
+@app.get("/api/favorites/{source}/{offer_id}/cv.docx")
+def adapted_cv_docx(source: str, offer_id: str, user: str = Depends(auth.current_user)) -> Response:
+    """Le CV adapté en document Word, à relire avant de l'envoyer."""
+    fav = _favorite_or_404(source, offer_id, user)
+    if not fav["adaptation"]:
+        raise HTTPException(404, "Aucun CV adapté pour cette offre.")
+    data = docx_export.cv_document(fav["adaptation"]["cv_adapte"])
+    plain = unicodedata.normalize("NFKD", fav["offer"]["title"].lower()).encode("ascii", "ignore").decode()
+    name = "cv-" + re.sub(r"[^a-z0-9]+", "-", plain)[:40].strip("-") + ".docx"
+    return Response(
+        data, media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        headers={"Content-Disposition": f'attachment; filename="{name}"'},
+    )
 
 
 # --- Exportation et sauvegarde ------------------------------------------------
@@ -442,3 +595,76 @@ async def restore(file: UploadFile, user: str = Depends(auth.current_user)) -> d
     except (ValueError, KeyError, TypeError) as exc:
         raise HTTPException(422, "Ce fichier n'est pas une sauvegarde valide de l'application.") from exc
     return {"offres": count}
+
+
+# --- Journal de diagnostic (ordinateur seulement) ------------------------------------------
+
+@app.get("/api/journal", dependencies=[Depends(_desktop_only)])
+def download_journal() -> Response:
+    """Le journal complet (sans donnée personnelle), à joindre au courriel."""
+    name = f"journal-recherche-emploi-{date.today().isoformat()}.txt"
+    return Response(
+        journal.read_tail(), media_type="text/plain; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{name}"'},
+    )
+
+
+def _journal_excerpt(content: str, limit: int = 1200) -> str:
+    lines = content.strip().splitlines()
+    errors = [l for l in lines if " ERROR " in l or " WARNING " in l][-6:]
+    picked = list(dict.fromkeys(errors + lines[-15:]))
+    excerpt = "\n".join(picked)
+    return excerpt[-limit:]
+
+
+def _downloads_folder() -> Path:
+    for candidate in (Path.home() / "Downloads", Path.home() / "Téléchargements", Path.home() / "Desktop"):
+        if candidate.is_dir():
+            return candidate
+    return settings.data_dir()
+
+
+@app.get("/api/journal/transmettre", dependencies=[Depends(_desktop_only)])
+def journal_message() -> dict:
+    """Aperçu de ce qui sera transmis : destinataire prévu, sujet et extrait du journal."""
+    content = journal.read_tail()
+    return {
+        "destinataire": settings.support_email(),
+        "sujet": f"Journal Recherche d'emploi {journal.VERSION} - {date.today().isoformat()}",
+        "extrait": _journal_excerpt(content),
+        "contenu": content[-200_000:],
+        "lignes": len(content.strip().splitlines()),
+    }
+
+
+@app.post("/api/journal/transmettre", dependencies=[Depends(_desktop_only)])
+def send_journal() -> dict:
+    """Bouton « Transmettre Log » : copie le journal dans Téléchargements, puis ouvre un courriel
+    déjà rempli dans la messagerie de la personne, qui le relit et l'envoie elle-même.
+    Rien n'est envoyé automatiquement ; aucun serveur ni mot de passe n'est en jeu."""
+    info = journal_message()
+    folder = _downloads_folder()
+    name = f"journal-recherche-emploi-{date.today().isoformat()}.txt"
+    (folder / name).write_text(info["contenu"], encoding="utf-8")
+    body = (
+        "Bonjour,\n\nVoici le journal de l'application Recherche d'emploi.\n"
+        f"Le journal complet est dans le dossier {folder.name} : {name}. Joignez-le à ce courriel.\n\n"
+        "Fin du journal (sans donnée personnelle) :\n\n" + info["extrait"]
+    )
+    mailto = f"mailto:{quote(info['destinataire'])}?subject={quote(info['sujet'])}&body={quote(body)}"
+    try:
+        opened = bool(webbrowser.open(mailto))
+    except Exception as exc:  # aucune messagerie configurée
+        log.warning("Messagerie introuvable : %s", type(exc).__name__)
+        opened = False
+    log.info("Journal préparé pour envoi, messagerie ouverte : %s", "oui" if opened else "non")
+    return {"courriel_ouvert": opened, "fichier": name, "dossier": folder.name,
+            "destinataire": info["destinataire"], "sujet": info["sujet"], "message": body,
+            "contenu": info["contenu"]}
+
+
+@app.delete("/api/journal", dependencies=[Depends(_desktop_only)])
+def clear_journal() -> dict:
+    journal.clear()
+    log.info("Journal effacé par la personne")
+    return {"ok": True}

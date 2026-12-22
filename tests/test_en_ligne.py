@@ -104,8 +104,9 @@ def test_daily_cv_limit(monkeypatch):
     c = new_client()
     sign_up(c)
     files = {"file": ("cv.txt", b"CV", "text/plain")}
-    assert c.post("/api/cv", files=files).status_code == 200
-    assert c.post("/api/cv", files=files).status_code == 429
+    assert c.post("/api/cv", files=files).json()["methode"] == "claude"
+    second = c.post("/api/cv", files=files).json()  # limite atteinte : version gratuite, sans erreur
+    assert second["methode"] == "aucune" and "Limite" in second["avertissement"]
 
 
 def test_accounts_hidden_on_desktop(monkeypatch):

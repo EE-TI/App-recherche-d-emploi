@@ -101,12 +101,27 @@ def _titles(lines: list[str]) -> list[str]:
     return found
 
 
+def find_skills(text: str) -> list[str]:
+    """Compétences connues mentionnées dans un texte (CV ou offre)."""
+    norm_text = _norm(text)
+    return [s for s in SKILLS if re.search(rf"(?<![a-z0-9]){re.escape(_norm(s))}(?![a-z0-9])", norm_text)]
+
+
+def find_languages(text: str) -> list[str]:
+    norm_text = _norm(text)
+    return sorted({label for word, label in LANGUAGES.items() if re.search(rf"\b{word}\b", norm_text)})
+
+
+def find_region(text: str) -> str | None:
+    norm_text = _norm(text)
+    return next((r for r in REGIONS if re.search(rf"(?<![a-z]){re.escape(_norm(r))}(?![a-z])", norm_text)), None)
+
+
 def extract(text: str) -> Profile:
     lines = [l for l in text.splitlines() if l.strip()]
-    norm_text = _norm(text)
-    skills = [s for s in SKILLS if re.search(rf"(?<![a-z0-9]){re.escape(_norm(s))}(?![a-z0-9])", norm_text)]
-    languages = sorted({label for word, label in LANGUAGES.items() if re.search(rf"\b{word}\b", norm_text)})
-    region = next((r for r in REGIONS if re.search(rf"(?<![a-z]){re.escape(_norm(r))}(?![a-z])", norm_text)), None)
+    skills = find_skills(text)
+    languages = find_languages(text)
+    region = find_region(text)
     return Profile(
         target_titles=_titles(lines),
         years_experience=_years(text),
