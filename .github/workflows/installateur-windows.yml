@@ -27,6 +27,13 @@ jobs:
       - name: Tests
         run: python -m pytest -q
 
+      - name: Adresse de réception des journaux (variable du dépôt ADRESSE_SUPPORT, facultative)
+        shell: pwsh
+        env:
+          ADRESSE: ${{ vars.ADRESSE_SUPPORT }}
+        run: |
+          if ($env:ADRESSE) { Set-Content -NoNewline -Encoding utf8 app\support.txt $env:ADRESSE; "Adresse configurée." } else { "Aucune adresse : le courriel s'ouvrira sans destinataire." }
+
       - name: Construire l'application (PyInstaller)
         run: pyinstaller --noconfirm packaging/recherche_emploi.spec
 
@@ -39,10 +46,30 @@ jobs:
           Get-Content "$env:RECHERCHE_EMPLOI_DATA\journal.txt" -ErrorAction SilentlyContinue
           if ($p.ExitCode -ne 0) { throw "L'application n'a pas demarre (code $($p.ExitCode))" }
 
+      - name: Construire la version portable (ZIP)
+        shell: pwsh
+        run: |
+          $version = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}".TrimStart("v") } else { "4.1.0" }
+          New-Item -ItemType Directory -Force portable\RechercheEmploi | Out-Null
+          Copy-Item -Recurse dist\RechercheEmploi\* portable\RechercheEmploi\
+          New-Item -ItemType Directory -Force portable\RechercheEmploi\donnees | Out-Null
+          Set-Content portable\RechercheEmploi\donnees\.garder "Dossier des données de l'application."
+          Copy-Item packaging\LISEZ-MOI.txt portable\RechercheEmploi\
+          Copy-Item packaging\LISEZ-MOI.txt portable\
+          Compress-Archive -Path portable\* -DestinationPath "dist\RechercheEmploi-portable-$version-windows.zip"
+
+      - name: Vérifier la version portable
+        shell: pwsh
+        run: |
+          Expand-Archive (Get-ChildItem dist\RechercheEmploi-portable-*.zip).FullName -DestinationPath verif
+          $p = Start-Process verif\RechercheEmploi\RechercheEmploi.exe -ArgumentList "--verifier" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "La version portable n'a pas demarre" }
+          if (-not (Test-Path verif\RechercheEmploi\donnees\donnees.db)) { throw "Les donnees ne sont pas dans le dossier portable" }
+
       - name: Construire l'installateur (Inno Setup)
         shell: pwsh
         run: |
-          $version = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}".TrimStart("v") } else { "2.0.0" }
+          $version = if ("${{ github.ref_type }}" -eq "tag") { "${{ github.ref_name }}".TrimStart("v") } else { "4.1.0" }
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$version" packaging\installateur.iss
 
       - uses: actions/upload-artifact@v4
@@ -50,8 +77,15 @@ jobs:
           name: installateur-windows
           path: dist/RechercheEmploi-Installateur-*.exe
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: portable-windows
+          path: dist/RechercheEmploi-portable-*.zip
+
       - name: Publier la version
         if: github.ref_type == 'tag'
         uses: softprops/action-gh-release@v2
         with:
-          files: dist/RechercheEmploi-Installateur-*.exe
+          files: |
+            dist/RechercheEmploi-Installateur-*.exe
+            dist/RechercheEmploi-portable-*.zip

@@ -1,9 +1,10 @@
-"""Appels à Claude : extraction du profil à partir du CV."""
+"""Appels à Claude (clé payante facultative, utilisée seulement avec l'accord de la personne)."""
 
 import base64
 import os
 
 import anthropic
+from pydantic import BaseModel
 
 from . import settings
 from .cv_parser import CvContent
@@ -42,15 +43,37 @@ def _content(cv: CvContent) -> list[dict]:
     ]
 
 
-def extract_profile(cv: CvContent) -> Profile:
+def structured[T: BaseModel](system: str, content: str | list[dict], output: type[T]) -> T:
     response = _client().messages.parse(
         model=_model(),
         max_tokens=16000,
-        system=SYSTEM,
+        system=system,
         output_config={"effort": "low"},
-        messages=[{"role": "user", "content": _content(cv)}],
-        output_format=Profile,
+        messages=[{"role": "user", "content": content}],
+        output_format=output,
     )
     if response.stop_reason == "refusal":
         raise ExtractionRefused("Le modèle a refusé de traiter ce document.")
+    if response.stop_reason != "end_turn" or response.parsed_output is None:
+        raise ExtractionRefused("L'analyse n'a pas abouti. Réessayez.")
     return response.parsed_output
+
+
+def text(system: str, user: str) -> str:
+    response = _client().messages.create(
+        model=_model(),
+        max_tokens=16000,
+        system=system,
+        output_config={"effort": "low"},
+        messages=[{"role": "user", "content": user}],
+    )
+    if response.stop_reason == "refusal":
+        raise ExtractionRefused("Le modèle a refusé de traiter cette demande.")
+    out = "".join(b.text for b in response.content if b.type == "text").strip()
+    if not out:
+        raise ExtractionRefused("Aucun texte n'a été produit. Réessayez.")
+    return out
+
+
+def extract_profile(cv: CvContent) -> Profile:
+    return structured(SYSTEM, _content(cv), Profile)

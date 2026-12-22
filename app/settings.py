@@ -7,6 +7,7 @@ pour le développement.
 """
 
 import os
+import re
 import sys
 from pathlib import Path
 
@@ -58,15 +59,40 @@ def daily_cv_limit() -> int:
         return 10
 
 
+SUPPORT_FILE = Path(__file__).parent / "support.txt"
+
+
+def support_email() -> str:
+    """Adresse qui reçoit les journaux (« Transmettre Log »). Fixée à la construction du programme
+    (fichier app/support.txt écrit par GitHub Actions) ou par RECHERCHE_EMPLOI_SUPPORT.
+    Jamais dans le dépôt public. Vide : le courriel s'ouvre sans destinataire."""
+    value = os.environ.get("RECHERCHE_EMPLOI_SUPPORT", "").strip()
+    if not value and SUPPORT_FILE.is_file():
+        value = SUPPORT_FILE.read_text(encoding="utf-8").strip()
+    return value if re.fullmatch(r"[^@\s<>,;\"']+@[^@\s<>,;\"']+\.[A-Za-z]{2,}", value) else ""
+
+
 def status() -> dict[str, bool]:
     return {name: bool(get(name)) for name in KEYS}
+
+
+def portable_dir() -> Path | None:
+    """Version portable : un dossier « donnees » à côté du programme garde tout sur place
+    (clé USB, dossier partagé). Sinon, les données vont dans le profil de l'utilisateur."""
+    if not getattr(sys, "frozen", False):
+        return None
+    folder = Path(sys.executable).resolve().parent / "donnees"
+    return folder if folder.is_dir() else None
 
 
 def data_dir() -> Path:
     """Dossier où sont gardés le profil et le suivi des offres."""
     override = os.environ.get("RECHERCHE_EMPLOI_DATA")
+    portable = portable_dir()
     if override:
         path = Path(override)
+    elif portable:
+        path = portable
     elif sys.platform == "win32":
         path = Path(os.environ.get("APPDATA", Path.home())) / "RechercheEmploi"
     elif sys.platform == "darwin":
